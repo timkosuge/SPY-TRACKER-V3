@@ -1,19 +1,19 @@
 {
-  "updated": "2026-12-07T12:13:09Z",
+  "updated": "2026-12-11T19:15:35Z",
   "aaii": {
-    "date": "2026-12-02",
-    "bullish": 42.7,
+    "date": "2026-12-09",
+    "bullish": 41.5,
     "neutral": 22.6,
-    "bearish": 34.7,
-    "spread": 8.0,
+    "bearish": 35.8,
+    "spread": 5.7,
     "avg_bullish": 37.6,
     "avg_neutral": 30.9,
     "avg_bearish": 31.5,
-    "avg_weeks": 2052,
+    "avg_weeks": 2053,
     "avg_from": "1987-07-22",
-    "avg_through": "2026-12-02",
+    "avg_through": "2026-12-09",
     "source": "aaii_xls",
-    "age_days": 5,
+    "age_days": 2,
     "stale": false
   },
   "cot": {
@@ -40,7 +40,7 @@
     "nonrept_s": 142307,
     "nonrept_net": 125094,
     "chg_nonrept_net": 310,
-    "age_days": 6,
+    "age_days": 10,
     "stale": false
   }
 }

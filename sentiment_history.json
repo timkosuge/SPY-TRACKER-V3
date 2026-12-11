@@ -16415,6 +16415,14 @@
    "bearish": 34.7,
    "spread": 8.0,
    "source": "aaii_xls"
+  },
+  {
+   "date": "2026-12-09",
+   "bullish": 41.5,
+   "neutral": 22.6,
+   "bearish": 35.8,
+   "spread": 5.7,
+   "source": "aaii_xls"
   }
  ],
  "cot": [
