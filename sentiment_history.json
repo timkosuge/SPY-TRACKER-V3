@@ -16569,6 +16569,18 @@
    "chg_lev_net": -15923,
    "other_net": 8009,
    "nonrept_net": 125094
+  },
+  {
+   "report_date": "2026-12-08",
+   "source": "cftc_fin_zip",
+   "dealer_net": -840626,
+   "chg_dealer_net": -24527,
+   "asset_net": 929881,
+   "chg_asset_net": -1475,
+   "lev_net": -228878,
+   "chg_lev_net": 19482,
+   "other_net": -654,
+   "nonrept_net": 140277
   }
  ]
 }
