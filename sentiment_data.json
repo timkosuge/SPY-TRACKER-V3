@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-12T12:59:03Z",
+  "updated": "2026-12-15T09:41:34Z",
   "aaii": {
     "date": "2026-12-09",
     "bullish": 41.5,
@@ -13,7 +13,7 @@
     "avg_from": "1987-07-22",
     "avg_through": "2026-12-09",
     "source": "aaii_xls",
-    "age_days": 3,
+    "age_days": 6,
     "stale": false
   },
   "cot": {
@@ -40,7 +40,7 @@
     "nonrept_s": 129169,
     "nonrept_net": 140277,
     "chg_nonrept_net": 15183,
-    "age_days": 4,
+    "age_days": 7,
     "stale": false
   }
 }
