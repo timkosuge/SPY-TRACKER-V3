@@ -1,16 +1,16 @@
 {
- "date": "2026-12-09",
+ "date": "2026-12-16",
  "universe": "S&P 500 constituents",
  "issues": 498,
- "advancing": 241,
- "declining": 256,
+ "advancing": 297,
+ "declining": 200,
  "unchanged": 1,
- "up_volume": 1643024500,
- "down_volume": 1469116900,
- "new_highs": 11,
- "new_lows": 6,
- "pct_above_50d": 57.2,
- "pct_above_200d": 56.0,
- "generated": "2026-12-09T23:27:40-05:00",
- "source_max_date": "2026-12-08"
+ "up_volume": 2555577093,
+ "down_volume": 1264816471,
+ "new_highs": 0,
+ "new_lows": 35,
+ "pct_above_50d": 27.5,
+ "pct_above_200d": 42.6,
+ "generated": "2026-12-16T16:53:53-05:00",
+ "source_max_date": "2026-12-09"
 }
