@@ -16423,6 +16423,14 @@
    "bearish": 35.8,
    "spread": 5.7,
    "source": "aaii_xls"
+  },
+  {
+   "date": "2026-12-16",
+   "bullish": 39.2,
+   "neutral": 20.6,
+   "bearish": 40.2,
+   "spread": -1.0,
+   "source": "aaii_xls"
   }
  ],
  "cot": [
@@ -16581,6 +16589,18 @@
    "chg_lev_net": 19482,
    "other_net": -654,
    "nonrept_net": 140277
+  },
+  {
+   "report_date": "2026-12-14",
+   "source": "cftc_fin_zip",
+   "dealer_net": -898032,
+   "chg_dealer_net": -57406,
+   "asset_net": 899875,
+   "chg_asset_net": -30006,
+   "lev_net": -158377,
+   "chg_lev_net": 70501,
+   "other_net": 3515,
+   "nonrept_net": 153019
   }
  ]
 }
