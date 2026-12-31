@@ -32,7 +32,7 @@ class DecisionRows(unittest.TestCase):
 
 class ClockHeadlines(unittest.TestCase):
     def test_every_verdict_gets_a_headline_that_matches_its_result(self):
-        daily = {"2010-2026": {"cum_overnight": 207.0, "cum_session": 123.0, "median_abs_session": 0.39, "median_abs_overnight": 0.28,
+        daily = {"2010_on": {"cum_overnight": 207.0, "cum_session": 123.0, "median_abs_session": 0.39, "median_abs_overnight": 0.28,
                                "monday_continues_friday": G.rate(48, 100), "weekday_continues_prior": G.rate(50, 100),
                                "monday_gap_median_abs": 0.31, "other_gap_median_abs": 0.28,
                                "monday_gap_fades": G.rate(52, 100), "other_gap_fades": G.rate(49, 100), "overnight_share_of_variance": 42.0}}

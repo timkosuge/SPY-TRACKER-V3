@@ -1,4 +1,6 @@
 import math
+import os
+import re
 import sqlite3
 import sys
 import unittest
@@ -233,3 +235,27 @@ class OneCalculation(unittest.TestCase):
         self.assertFalse(hasattr(O, "hourly_breakeven"))
         with open("generate_options_env.py", encoding="utf-8") as f:
             self.assertEqual(f.read().count("def breakeven_move("), 1)
+
+
+class CaptureStamp(unittest.TestCase):
+    def test_the_hour_carries_no_leading_zero(self):
+        self.assertEqual(O.capture_stamp("2026-12-31T09:05:00-06:00"), "December 31, 2026 at 9:05 AM CT")
+        self.assertEqual(O.capture_stamp("2026-12-31T13:05:00-06:00"), "December 31, 2026 at 1:05 PM CT")
+
+    def test_midnight_and_noon_read_as_twelve(self):
+        self.assertEqual(O.capture_stamp("2026-12-31T00:05:00-06:00"), "December 31, 2026 at 12:05 AM CT")
+        self.assertEqual(O.capture_stamp("2026-12-31T12:05:00-06:00"), "December 31, 2026 at 12:05 PM CT")
+
+    def test_no_source_file_uses_a_platform_specific_strftime_directive(self):
+        pattern = re.compile(r"""strftime\(\s*["'][^"']*%-""")
+        offenders = []
+        for root, dirs, names in os.walk("."):
+            dirs[:] = [d for d in dirs if d not in (".git", "__pycache__", "node_modules")]
+            for name in names:
+                if not name.endswith(".py"):
+                    continue
+                path = os.path.join(root, name)
+                with open(path, encoding="utf-8") as f:
+                    if pattern.search(f.read()):
+                        offenders.append(path)
+        self.assertEqual(offenders, [])

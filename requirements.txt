@@ -6,3 +6,4 @@ numpy
 xlrd
 openpyxl
 curl_cffi
+pyyaml

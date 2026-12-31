@@ -57,15 +57,30 @@ class ScoringAgainstTheStaticBand(unittest.TestCase):
 
 
 class StaticCapture(unittest.TestCase):
-    def test_capture_uses_seven_calendar_days_and_no_multiplier(self):
+    def test_capture_uses_trading_days_and_no_multiplier(self):
         conn = db_with_week()
         self.addCleanup(conn.close)
         fa.set_next_week_static_wem(conn, "2026-09-18", 0.20)
         row = conn.execute("SELECT static_wem_low, static_wem_high, static_band_status FROM weekly_em WHERE week_start='2026-09-21'").fetchone()
-        half = fa.expected_move(757.0, 0.20, 7)
+        half = fa.expected_move(757.0, 0.20, 5)
         self.assertAlmostEqual(row[0], round(757.0 - half, 2), places=2)
         self.assertAlmostEqual(row[1], round(757.0 + half, 2), places=2)
         self.assertEqual(row[2], "ok")
+
+    def test_capture_prices_the_band_off_the_atm_straddle_when_one_is_given(self):
+        conn = db_with_week()
+        self.addCleanup(conn.close)
+        fa.set_next_week_static_wem(conn, "2026-09-18", 0.20, atm_straddle=12.14)
+        lo, hi, straddle, days = conn.execute(
+            "SELECT static_wem_low, static_wem_high, atm_straddle, static_wem_days FROM weekly_em WHERE week_start='2026-09-21'").fetchone()
+        self.assertAlmostEqual(hi, round(757.0 + 12.14, 2), places=2)
+        self.assertAlmostEqual(lo, round(757.0 - 12.14, 2), places=2)
+        self.assertEqual(straddle, 12.14)
+        self.assertEqual(days, 5)
+
+    def test_trading_days_skips_weekends_and_holidays(self):
+        self.assertEqual(fa.trading_days_between(date(2026, 9, 18), date(2026, 9, 25)), 5)
+        self.assertEqual(fa.trading_days_between(date(2026, 12, 31), date(2027, 1, 8)), 5)
 
     def test_capture_is_written_once(self):
         conn = db_with_week()
@@ -94,7 +109,8 @@ class VixFallback(unittest.TestCase):
         finally:
             fa.vix_close_on = original
         row = conn.execute("SELECT static_wem_iv, static_band_status FROM weekly_em WHERE week_start='2026-09-21'").fetchone()
-        self.assertEqual(row, (0.1481, "vix"))
+        self.assertAlmostEqual(row[0], 0.1481 / fa.VIX_TO_ATM, places=6)
+        self.assertEqual(row[1], "vix")
 
     def test_a_weekly_iv_capture_replaces_a_vix_band(self):
         conn = db_with_week()

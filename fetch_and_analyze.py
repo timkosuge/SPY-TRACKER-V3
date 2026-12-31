@@ -116,17 +116,18 @@ def init_db(conn):
         week_start TEXT PRIMARY KEY, week_end TEXT,
         friday_close REAL, atm_iv REAL, vix_iv REAL, dte INTEGER,
         wem_high REAL, wem_mid REAL, wem_low REAL, wem_range REAL,
-        atm_straddle_high REAL, atm_straddle_low REAL,
+        atm_straddle_high REAL, atm_straddle_low REAL, atm_straddle REAL,
         week_open REAL, week_high REAL, week_low REAL, week_close REAL,
         weekly_gap REAL, gap_filled INTEGER, gap_fill_day TEXT,
         closed_inside INTEGER, breach INTEGER, breach_side TEXT,
         breach_amount REAL, breach_day TEXT,
         static_wem_high REAL, static_wem_low REAL,
         static_wem_range REAL, static_wem_iv REAL,
-        static_band_status TEXT, breach_intraweek INTEGER)""")
+        static_band_status TEXT, breach_intraweek INTEGER, static_wem_days INTEGER)""")
     wem_cols = [r[1] for r in c.execute("PRAGMA table_info(weekly_em)")]
     for col, typ in [('static_wem_high','REAL'),('static_wem_low','REAL'),('static_wem_range','REAL'),('static_wem_iv','REAL'),
-                     ('static_band_status','TEXT'),('breach_intraweek','INTEGER')]:
+                     ('static_band_status','TEXT'),('breach_intraweek','INTEGER'),
+                     ('atm_straddle','REAL'),('static_wem_days','INTEGER')]:
         if col not in wem_cols:
             c.execute(f"ALTER TABLE weekly_em ADD COLUMN {col} {typ}")
     if "max_pain" in wem_cols:
@@ -266,8 +267,23 @@ def pick_weekly_expiry(expiry_dates, today):
     return next((e for e in expiry_dates if e.weekday() == 4 and (e - today).days >= 1), None)
 
 
-def expected_move(spot, iv, calendar_days):
-    return spot * iv * math.sqrt(calendar_days / 365)
+def expected_move(spot, iv, days):
+    return spot * iv * math.sqrt(days / 365)
+
+
+VIX_TO_ATM = 1.212
+
+
+def trading_days_between(start, end):
+    hol = set()
+    for y in range(start.year, end.year + 1):
+        hol |= set(nyse_holidays(y))
+    n, d = 0, start + timedelta(days=1)
+    while d <= end:
+        if d.weekday() < 5 and d not in hol:
+            n += 1
+        d += timedelta(days=1)
+    return max(n, 1)
 
 
 def fetch_spy_options_cboe():
@@ -368,16 +384,22 @@ def fetch_spy_options_cboe():
 
         # ── ATM IV ─────────────────────────────────────────────────────────────
         atm_iv = None
+        atm_straddle = None
         if friday_exp:
-            atm_opts = [o for o in parsed
-                        if o["exp"] == friday_exp
-                        and o["cp"] == "C"
-                        and abs(o["strike"] - spot) < 5
-                        and o["iv"] > 0]
-            if atm_opts:
-                closest = min(atm_opts, key=lambda x: abs(x["strike"] - spot))
-                atm_iv = round(closest["iv"], 4)
-                print(f"  ATM IV ({friday_exp}): {atm_iv*100:.2f}%")
+            near  = [o for o in parsed if o["exp"] == friday_exp and abs(o["strike"] - spot) < 5 and o["iv"] > 0]
+            calls = {o["strike"]: o for o in near if o["cp"] == "C"}
+            puts  = {o["strike"]: o for o in near if o["cp"] == "P"}
+            paired = sorted(set(calls) & set(puts), key=lambda k: abs(k - spot))
+            if paired:
+                k = paired[0]
+                atm_iv = round((calls[k]["iv"] + puts[k]["iv"]) / 2, 4)
+                if calls[k]["mid"] > 0 and puts[k]["mid"] > 0:
+                    atm_straddle = round(calls[k]["mid"] + puts[k]["mid"], 2)
+                print(f"  ATM IV ({friday_exp}) strike {k:g}: {atm_iv*100:.2f}%  straddle: {atm_straddle}")
+            elif calls:
+                k = min(calls, key=lambda x: abs(x - spot))
+                atm_iv = round(calls[k]["iv"], 4)
+                print(f"  ATM IV ({friday_exp}): {atm_iv*100:.2f}% (call only)")
 
         # ── IV metrics from nearest monthly (30+ DTE) ──────────────────────────
         iv_rank = None
@@ -512,6 +534,7 @@ def fetch_spy_options_cboe():
             "options_summary": options_summary,
             "walls_by_expiry": walls_by_expiry,
             "atm_iv":          atm_iv,
+            "atm_straddle":    atm_straddle,
             "spot":            float(spot),
             "gex":             gex,
             "source":          "cboe",
@@ -715,7 +738,7 @@ def fetch_spy_options_yf_fallback():
                         "top_call_strikes":sorted(cr,key=lambda x:x['oi'],reverse=True)[:5],
                         "top_put_strikes":sorted(pr,key=lambda x:x['oi'],reverse=True)[:5]}
             except Exception as e: print(f"  yf fallback {exp}: {e}")
-        return {"max_pain":max_pain_list,"options_summary":options_summary,"atm_iv":atm_iv,"spot":float(spot),"gex":None,"source":"yfinance_fallback"}
+        return {"max_pain":max_pain_list,"options_summary":options_summary,"atm_iv":atm_iv,"atm_straddle":None,"spot":float(spot),"gex":None,"source":"yfinance_fallback"}
     except Exception as e:
         print(f"  yf fallback error: {e}"); return {}
 
@@ -818,7 +841,7 @@ def store_futures_bars(conn):
         return 0
 
 
-def set_next_week_static_wem(conn, friday_date_str, atm_iv):
+def set_next_week_static_wem(conn, friday_date_str, atm_iv, atm_straddle=None):
     if not session_closed(friday_date_str):
         print(f"  Static WEM for the week after {friday_date_str} waits for that session's close")
         return
@@ -840,7 +863,8 @@ def set_next_week_static_wem(conn, friday_date_str, atm_iv):
         fri_close = row[0]
         status = 'ok'
         if not atm_iv:
-            atm_iv = vix_close_on(friday_date_str)
+            v = vix_close_on(friday_date_str)
+            atm_iv = (v / VIX_TO_ATM) if v else None
             status = 'vix'
         if not atm_iv:
             print("  set_next_week_static_wem: no weekly ATM IV and no VIX close — skipping.")
@@ -850,22 +874,30 @@ def set_next_week_static_wem(conn, friday_date_str, atm_iv):
         if existing and existing[0] and existing[1] == 'ok':
             return
 
-        half    = expected_move(fri_close, atm_iv, 7)
+        td      = trading_days_between(friday, next_fri)
+        half    = atm_straddle if atm_straddle else expected_move(fri_close, atm_iv, td)
         s_high  = round(fri_close + half, 2)
         s_low   = round(fri_close - half, 2)
         s_range = round(half * 2, 2)
         if existing:
             conn.execute(
                 """UPDATE weekly_em SET friday_close=?, static_wem_high=?, static_wem_low=?,
-                   static_wem_range=?, static_wem_iv=?, static_band_status=? WHERE week_start=?""",
-                (fri_close, s_high, s_low, s_range, atm_iv, status, week_start))
+                   static_wem_range=?, static_wem_iv=?, static_band_status=?, atm_straddle=?,
+                   static_wem_days=?, atm_straddle_high=?, atm_straddle_low=? WHERE week_start=?""",
+                (fri_close, s_high, s_low, s_range, atm_iv, status, atm_straddle, td,
+                 round(fri_close + atm_straddle, 2) if atm_straddle else None,
+                 round(fri_close - atm_straddle, 2) if atm_straddle else None, week_start))
         else:
             conn.execute(
                 """INSERT INTO weekly_em (week_start, week_end, friday_close, static_wem_high, static_wem_low,
-                   static_wem_range, static_wem_iv, static_band_status) VALUES (?,?,?,?,?,?,?,?)""",
-                (week_start, week_end, fri_close, s_high, s_low, s_range, atm_iv, status))
+                   static_wem_range, static_wem_iv, static_band_status, atm_straddle, static_wem_days,
+                   atm_straddle_high, atm_straddle_low) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (week_start, week_end, fri_close, s_high, s_low, s_range, atm_iv, status, atm_straddle, td,
+                 round(fri_close + atm_straddle, 2) if atm_straddle else None,
+                 round(fri_close - atm_straddle, 2) if atm_straddle else None))
         conn.commit()
-        print(f"  Static WEM next week locked ({status}): Mid={fri_close} High={s_high} Low={s_low} (±{round(half,2)}, IV={atm_iv*100:.2f}%)")
+        src = "straddle" if atm_straddle else f"IV {atm_iv*100:.2f}% over {td} sessions"
+        print(f"  Static WEM next week locked ({status}, {src}): Mid={fri_close} High={s_high} Low={s_low} (±{round(half,2)})")
     except Exception as e:
         print(f"  set_next_week_static_wem error: {e}")
         RUN_ERRORS.append(f"static WEM capture: {e}")
@@ -923,18 +955,20 @@ def repair_offcenter_static_bands(conn, today):
         if abs((hi + lo) / 2 - fc) <= 0.015:
             continue
         prev = c.execute("SELECT date FROM daily_ohlcv WHERE date<? AND close IS NOT NULL ORDER BY date DESC LIMIT 1", (ws,)).fetchone()
-        iv = vix_close_on(prev[0]) if prev else None
+        v = vix_close_on(prev[0]) if prev else None
+        iv = (v / VIX_TO_ATM) if v else None
         if not iv:
             RUN_ERRORS.append(f"static WEM repair {ws}: no VIX close for {prev[0] if prev else 'the prior session'}")
             continue
-        half = expected_move(fc, iv, 7)
+        half = expected_move(fc, iv, trading_days_between(datetime.strptime(ws, "%Y-%m-%d").date() - timedelta(days=3),
+                                                          datetime.strptime(we, "%Y-%m-%d").date()))
         conn.execute("""UPDATE weekly_em SET static_wem_high=?, static_wem_low=?, static_wem_range=?, static_wem_iv=?,
                         static_band_status='vix' WHERE week_start=?""",
                      (round(fc + half, 2), round(fc - half, 2), round(half * 2, 2), iv, ws))
         if we < today.strftime("%Y-%m-%d"):
             score_week(conn, ws, we, fc, settled=True)
         conn.commit()
-        print(f"  Static WEM {ws} rebuilt on the {prev[0]} close {round(fc, 2)} from VIX {iv*100:.2f}% (was centered {round((hi + lo) / 2, 2)})")
+        print(f"  Static WEM {ws} rebuilt on the {prev[0]} close {round(fc, 2)} from VIX {v*100:.2f}% scaled to ATM {iv*100:.2f}% (was centered {round((hi + lo) / 2, 2)})")
 
 
 def lock_missed_static_band(conn, today):
@@ -979,12 +1013,16 @@ def compute_weekly_em(conn, target_date, atm_iv_override=None, is_next_week=Fals
             print(f"  No previous Friday close for WEM ({prev_friday}).")
             return
         prev_close = prev_row[0]
-        dte = max((friday - today).days + 1, 1)
-        iv = atm_iv_override or _get_vix_iv()
+        dte = trading_days_between(today - timedelta(days=1), friday)
+        vix_now = _get_vix_iv()
+        if atm_iv_override:
+            iv, atm_col = atm_iv_override, atm_iv_override
+        else:
+            iv, atm_col = ((vix_now / VIX_TO_ATM) if vix_now else None), None
         if not iv:
             print("  No IV available for dynamic WEM — skipping.")
             return
-        vix_iv = None if atm_iv_override else iv
+        vix_iv = vix_now
         dyn_half  = expected_move(prev_close, iv, dte)
         wem_high  = round(prev_close + dyn_half, 2)
         wem_low   = round(prev_close - dyn_half, 2)
@@ -1000,11 +1038,11 @@ def compute_weekly_em(conn, target_date, atm_iv_override=None, is_next_week=Fals
         if existing:
             conn.execute("""UPDATE weekly_em SET week_end=?, friday_close=?, atm_iv=?, vix_iv=?, dte=?, wem_high=?, wem_mid=?, wem_low=?, wem_range=?,
                             atm_straddle_high=?, atm_straddle_low=? WHERE week_start=?""",
-                         (week_end, prev_close, iv, vix_iv, dte, wem_high, wem_mid, wem_low, wem_range, wem_high, wem_low, week_start))
+                         (week_end, prev_close, atm_col, vix_iv, dte, wem_high, wem_mid, wem_low, wem_range, wem_high, wem_low, week_start))
         else:
             conn.execute("""INSERT INTO weekly_em (week_start, week_end, friday_close, atm_iv, vix_iv, dte, wem_high, wem_mid, wem_low, wem_range,
                             atm_straddle_high, atm_straddle_low, static_band_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'unavailable')""",
-                         (week_start, week_end, prev_close, iv, vix_iv, dte, wem_high, wem_mid, wem_low, wem_range, wem_high, wem_low))
+                         (week_start, week_end, prev_close, atm_col, vix_iv, dte, wem_high, wem_mid, wem_low, wem_range, wem_high, wem_low))
         score_week(conn, week_start, week_end, prev_close, settled)
         conn.commit()
         print(f"  Dynamic WEM: Mid={wem_mid} High={wem_high} Low={wem_low} (±{round(dyn_half,2)}, IV={iv*100:.2f}%, DTE={dte})")
@@ -2283,6 +2321,7 @@ def main():
 
         print("\n-- Weekly Expected Move -------------------------------------")
         atm_iv_live = options_data.get("atm_iv") if options_data else None
+        atm_straddle_live = options_data.get("atm_straddle") if options_data else None
         if atm_iv_live:
             print(f"  Using live ATM IV: {atm_iv_live*100:.2f}%")
         else:
@@ -2300,7 +2339,7 @@ def main():
             # Friday close: lock NEXT week's static range using today's ATM IV
             try:
                 print("  Friday — locking next week static WEM...")
-                set_next_week_static_wem(conn, ref_str, atm_iv=atm_iv_live)
+                set_next_week_static_wem(conn, ref_str, atm_iv=atm_iv_live, atm_straddle=atm_straddle_live)
             except Exception as e:
                 print(f"  Next week static WEM error: {e}")
         elif ref.weekday() == 3:
@@ -2310,7 +2349,7 @@ def main():
             if next_friday_str in HOLIDAY_FRIDAYS:
                 try:
                     print(f"  Thursday before holiday Friday ({next_friday_str}) — locking next week static WEM...")
-                    set_next_week_static_wem(conn, ref_str, atm_iv=atm_iv_live)
+                    set_next_week_static_wem(conn, ref_str, atm_iv=atm_iv_live, atm_straddle=atm_straddle_live)
                 except Exception as e:
                     print(f"  Next week static WEM error (Thu holiday): {e}")
             else:

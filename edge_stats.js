@@ -84,6 +84,12 @@ function renderRelief() {
   `;
 }
 
+const ES_CUR_YEAR = (typeof ES_DATA !== 'undefined' && ES_DATA.current_year_num) || new Date().getUTCFullYear();
+function applyYearLabels(){
+  const Y=ES_CUR_YEAR, M={'ytd':`${Y} YTD`,'ytd-only':`${Y} ONLY`,'ytd-all':`${Y} YTD vs ALL HISTORY`,'rel-span':`2020\u2013${Y}`,'hist-span':`1993\u2013${Y}`};
+  document.querySelectorAll('[data-yl]').forEach(el=>{const t=M[el.getAttribute('data-yl')]; if(t) el.textContent=t;});
+}
+if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',applyYearLabels); else applyYearLabels();
 let esLookback = 'all_time';
 window.ES_DATA = ES_DATA;
 window.esLookback = esLookback;
@@ -94,9 +100,9 @@ function esN(n,d=2){return (parseFloat(n)||0).toFixed(d);}
 function mkLB(id){
   const el=document.getElementById(id); if(!el)return;
   el.innerHTML=`<div class="es-lookback">
-    <button class="es-lb-btn ${esLookback==='all_time'?'active':''}" onclick="esSetLookback('all_time')">ALL TIME (1993–2026)</button>
+    <button class="es-lb-btn ${esLookback==='all_time'?'active':''}" onclick="esSetLookback('all_time')">${((ES_DATA.all_time&&ES_DATA.all_time.meta&&ES_DATA.all_time.meta.label)||'All Time').toUpperCase()}</button>
     <button class="es-lb-btn ${esLookback==='since_2020'?'active':''}" onclick="esSetLookback('since_2020')">SINCE 2020</button>
-    <button class="es-lb-btn ${esLookback==='current_year'?'active':''}" onclick="esSetLookback('current_year')">2026 YTD</button>
+    <button class="es-lb-btn ${esLookback==='current_year'?'active':''}" onclick="esSetLookback('current_year')">${ES_CUR_YEAR} YTD</button>
   </div>`;
 }
 function mkMeta(id){
@@ -184,7 +190,7 @@ function esRenderWOM(){
 const WOM_LOOKBACKS = [
   { label: 'ALL TIME',  key: 'all',     fn: y => true },
   { label: '2020–NOW',  key: 'since2020', fn: y => y >= 2020 },
-  { label: '2026 YTD',  key: '2026',    fn: y => y === 2026 },
+  { label: `${ES_CUR_YEAR} YTD`, key: 'ytd', fn: y => y === ES_CUR_YEAR },
 ];
 const WOM_FILTERS = [
   { label: 'ALL YEARS',      key: 'all',        fn: y => true },
@@ -790,7 +796,7 @@ function esRenderReleases(){
   // Filter by lookback
   let data = RELEASE_DATA[_relType] || [];
   if(_relLookback === '1yr') data = data.filter(d => d.date >= oneYrAgo);
-  else if(_relLookback === '2026') data = data.filter(d => d.date.startsWith('2026'));
+  else if(_relLookback === 'ytd') data = data.filter(d => d.date.startsWith(String(ES_CUR_YEAR)));
 
   // ── Upcoming banner ──────────────────────────────────────────────────────
   const bannerEl = document.getElementById('rel-upcoming-banner');
@@ -832,7 +838,7 @@ function esRenderReleases(){
   const statCards = document.getElementById('rel-stat-cards');
   if(statCards) {
     const stats = [
-      { l:'EVENTS',        v: n,                                          sub: `${_relLookback==='all'?'2020–2026':_relLookback==='1yr'?'Last 12 mo':'2026 YTD'}`, c:'var(--text2)' },
+      { l:'EVENTS',        v: n,                                          sub: `${_relLookback==='all'?`2020–${ES_CUR_YEAR}`:_relLookback==='1yr'?'Last 12 mo':`${ES_CUR_YEAR} YTD`}`, c:'var(--text2)' },
       { l:'DAY-OF % UP (OPEN→CLOSE)',   v: pctUp(ocRets,r=>r>0).toFixed(0)+'%',     sub: `avg ${avg(ocRets)>=0?'+':''}${avg(ocRets).toFixed(3)}% · n=${ocRets.length}`, c: pctUp(ocRets,r=>r>0)>55?'#00ff88':pctUp(ocRets,r=>r>0)>45?'#ffcc00':'#ff3355' },
       { l:'AVG DAY RANGE', v: '$'+avg(dayRanges).toFixed(2),             sub: `high–low on event day`, c:'var(--cyan)' },
       { l:'BEFORE 5 DAYS', v: pctUp(beforeRets,r=>r>0).toFixed(0)+'%',  sub: `avg ${avg(beforeRets)>=0?'+':''}${avg(beforeRets).toFixed(3)}%`, c: pctUp(beforeRets,r=>r>0)>55?'#00ff88':'#ff8800' },
@@ -1076,7 +1082,7 @@ window.renderEvHolidays = function() {
   if(lbEl) lbEl.innerHTML=`<div class="es-lookback">
     <button class="es-lb-btn ${esLookback==='all_time'?'active':''}" onclick="esSetLookback('all_time');renderEvHolidays();">ALL TIME</button>
     <button class="es-lb-btn ${esLookback==='since_2020'?'active':''}" onclick="esSetLookback('since_2020');renderEvHolidays();">SINCE 2020</button>
-    <button class="es-lb-btn ${esLookback==='current_year'?'active':''}" onclick="esSetLookback('current_year');renderEvHolidays();">2026 YTD</button>
+    <button class="es-lb-btn ${esLookback==='current_year'?'active':''}" onclick="esSetLookback('current_year');renderEvHolidays();">${ES_CUR_YEAR} YTD</button>
   </div>`;
   const metaEl=document.getElementById('ev-hol-meta');
   if(metaEl){const m=ES().meta;metaEl.textContent=`${m.daily_count.toLocaleString()} days`;}
@@ -1089,7 +1095,7 @@ window.evRelLookback = function(lb,btn) {
   if(btn) btn.classList.add('active');
   // also sync the hidden es-releases buttons so esRenderReleases reads correct state
   document.querySelectorAll('#es-releases .rel-lb-btn').forEach((b,i)=>{
-    const lbs=['all','1yr','2026'];
+    const lbs=['all','1yr','ytd'];
     b.classList.toggle('active', lbs[i]===lb);
   });
   renderEvReleases();
@@ -1109,7 +1115,7 @@ window.evRelType = function(type,btn) {
 window.renderEvReleases = function() {
   esRenderReleases();
   // Sync ev lookback button active state to match current _relLookback
-  const lbMap={'all':'ev-rel-lb-all','1yr':'ev-rel-lb-1yr','2026':'ev-rel-lb-2026'};
+  const lbMap={'all':'ev-rel-lb-all','1yr':'ev-rel-lb-1yr','ytd':'ev-rel-lb-ytd'};
   Object.entries(lbMap).forEach(([lb,id])=>{
     const b=document.getElementById(id);
     if(b) b.classList.toggle('active', (typeof _relLookback!=='undefined'?_relLookback:'all')===lb);

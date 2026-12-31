@@ -316,7 +316,7 @@ def capture_stamp(iso):
         t = datetime.fromisoformat(iso).astimezone(pytz.timezone("America/Chicago"))
     except ValueError:
         return None
-    return f"{t.strftime('%B')} {t.day}, {t.year} at {t.strftime('%-I:%M %p')} CT"
+    return f"{t.strftime('%B')} {t.day}, {t.year} at {t.hour % 12 or 12}:{t.strftime('%M %p')} CT"
 
 
 def money(dollars, pct):

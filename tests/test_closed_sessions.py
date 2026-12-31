@@ -140,7 +140,8 @@ class StaticWeeklyRange(unittest.TestCase):
         self.addCleanup(setattr, fa, "vix_close_on", orig)
         fa.repair_offcenter_static_bands(self.conn, date(2026, 9, 22))
         hi, lo, st, iv, inside, side = self.conn.execute("SELECT static_wem_high, static_wem_low, static_band_status, static_wem_iv, closed_inside, breach_side FROM weekly_em WHERE week_start='2026-04-06'").fetchone()
-        self.assertEqual((st, iv), ("vix", 0.2387))
+        self.assertEqual(st, "vix")
+        self.assertAlmostEqual(iv, 0.2387 / fa.VIX_TO_ATM, places=6)
         self.assertAlmostEqual((hi + lo) / 2, 655.83, places=2)
         self.assertEqual((inside, side), (0, "HIGH"))
         self.assertEqual(self.conn.execute("SELECT static_wem_high, static_wem_low, static_band_status FROM weekly_em WHERE week_start='2026-09-21'").fetchone(), (772.36, 751.02, "ok"))
@@ -158,7 +159,8 @@ class StaticWeeklyRange(unittest.TestCase):
         self.addCleanup(setattr, fa, "vix_close_on", orig)
         fa.lock_missed_static_band(self.conn, date(2026, 9, 22))
         fc, hi, lo, st, iv = self.conn.execute("SELECT friday_close, static_wem_high, static_wem_low, static_band_status, static_wem_iv FROM weekly_em WHERE week_start='2026-09-21'").fetchone()
-        self.assertEqual((fc, st, iv), (761.69, "vix", 0.1501))
+        self.assertEqual((fc, st), (761.69, "vix"))
+        self.assertAlmostEqual(iv, 0.1501 / fa.VIX_TO_ATM, places=6)
         self.assertAlmostEqual((hi + lo) / 2, 761.69, places=2)
 
     def test_a_week_that_has_a_range_is_left_alone(self):

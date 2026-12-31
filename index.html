@@ -920,7 +920,7 @@
         <div style="display:flex;gap:0;border:1px solid var(--border);border-radius:5px;overflow:hidden;">
           <button class="ph-fb active" id="gapOhlcFbAll"  onclick="gapOhlcSetPeriod('all',this)">ALL HISTORY</button>
           <button class="ph-fb"        id="gapOhlcFb2020" onclick="gapOhlcSetPeriod('2020',this)">SINCE 2020</button>
-          <button class="ph-fb"        id="gapOhlcFbYtd"  onclick="gapOhlcSetPeriod('ytd',this)">2026 YTD</button>
+          <button class="ph-fb"        id="gapOhlcFbYtd"  onclick="gapOhlcSetPeriod('ytd',this)" data-yl="ytd">2026 YTD</button>
         </div>
         <div style="display:flex;align-items:center;gap:6px;">
           <span style="font-family:'Orbitron',monospace;font-size:8px;letter-spacing:1px;color:var(--text3);flex-shrink:0;">DAY:</span>
@@ -1358,7 +1358,7 @@
     <div style="display:flex;gap:0;border:1px solid var(--border);border-radius:5px;overflow:hidden;" id="phFilterBtns">
       <button class="ph-fb active" onclick="phSetFilter('all',this)">ALL HISTORY</button>
       <button class="ph-fb" onclick="phSetFilter('2020',this)">SINCE 2020</button>
-      <button class="ph-fb" onclick="phSetFilter('ytd',this)">2026 YTD</button>
+      <button class="ph-fb" onclick="phSetFilter('ytd',this)" data-yl="ytd">2026 YTD</button>
     </div>
     <div style="font-family:'Share Tech Mono',monospace;font-size:11px;color:var(--text3);" id="phFilterMeta"></div>
     <!-- DOW filter row -->
@@ -1400,10 +1400,10 @@
   </style>
   <!-- Analytics row: All History summary cards -->
   <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:10px;" id="priceAnalyticsRow"></div>
-  <!-- 2026 YTD vs All History comparison -->
+  <!-- Year to date vs All History comparison -->
   <div class="panel" style="margin-bottom:10px;">
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;">
-      <div class="panel-label" style="margin-bottom:0;">⬡ PRICE STATISTICS — 2026 YTD vs ALL HISTORY</div>
+      <div class="panel-label" style="margin-bottom:0;">⬡ PRICE STATISTICS — <span data-yl="ytd-all">2026 YTD vs ALL HISTORY</span></div>
       <span style="font-family:'Share Tech Mono',monospace;font-size:11px;color:var(--cyan);">2026 in cyan · diff color = better/worse vs history</span>
     </div>
     <div id="priceYTDPanel"></div>
@@ -1461,7 +1461,7 @@
     <div style="display:flex;gap:0;border:1px solid var(--border);border-radius:5px;overflow:hidden;" id="vhFilterBtns">
       <button class="ph-fb active" onclick="vhSetFilter('all',this)">ALL HISTORY</button>
       <button class="ph-fb" onclick="vhSetFilter('2020',this)">SINCE 2020</button>
-      <button class="ph-fb" onclick="vhSetFilter('ytd',this)">2026 YTD</button>
+      <button class="ph-fb" onclick="vhSetFilter('ytd',this)" data-yl="ytd">2026 YTD</button>
     </div>
     <div style="font-family:'Share Tech Mono',monospace;font-size:11px;color:var(--text3);" id="vhFilterMeta"></div>
     <div style="display:flex;align-items:center;gap:6px;margin-top:4px;width:100%;">
@@ -1677,9 +1677,9 @@
   <div class="es-panel active" id="ev-releases" style="padding:20px;">
     <div style="display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap;">
       <span style="font-family:'Orbitron',monospace;font-size:9px;color:var(--text3);letter-spacing:1px;">LOOKBACK:</span>
-      <button class="rel-lb-btn active" id="ev-rel-lb-all" onclick="evRelLookback('all',this)">2020–2026</button>
+      <button class="rel-lb-btn active" id="ev-rel-lb-all" onclick="evRelLookback('all',this)" data-yl="rel-span">2020–2026</button>
       <button class="rel-lb-btn" id="ev-rel-lb-1yr" onclick="evRelLookback('1yr',this)">LAST 12 MONTHS</button>
-      <button class="rel-lb-btn" id="ev-rel-lb-2026" onclick="evRelLookback('2026',this)">2026 ONLY</button>
+      <button class="rel-lb-btn" id="ev-rel-lb-ytd" onclick="evRelLookback('ytd',this)">YEAR TO DATE</button>
     </div>
     <div style="display:flex;gap:6px;margin-bottom:14px;">
       <button class="rel-type-btn active" id="ev-reltab-cpi" onclick="evRelType('cpi',this)">CPI</button>
@@ -1744,7 +1744,7 @@
 
   <!-- Header strip: context -->
   <div style="display:flex;align-items:center;gap:12px;padding:10px 14px;background:var(--bg2);border:1px solid var(--border);border-radius:4px;margin-bottom:12px;">
-    <div style="font-family:'Orbitron',monospace;font-size:9px;color:var(--text3);">SPY 1993–2026 · <span id="decl-total-events" style="color:var(--cyan);"></span> DRAWDOWN EVENTS · <span id="decl-date-range" style="color:var(--text2);"></span></div>
+    <div style="font-family:'Orbitron',monospace;font-size:9px;color:var(--text3);">SPY <span data-yl="hist-span">1993–2026</span> · <span id="decl-total-events" style="color:var(--cyan);"></span> DRAWDOWN EVENTS · <span id="decl-date-range" style="color:var(--text2);"></span></div>
     <div style="margin-left:auto;font-family:'Orbitron',monospace;font-size:8px;color:var(--text3);">PEAK-TO-TROUGH METHODOLOGY · CLOSE PRICES</div>
   </div>
 
@@ -3241,9 +3241,9 @@
   <!-- Lookback toggles -->
   <div style="display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap;">
     <span style="font-family:'Orbitron',monospace;font-size:9px;color:var(--text3);letter-spacing:1px;">LOOKBACK:</span>
-    <button class="rel-lb-btn active" onclick="relSetLookback('all',this)">2020–2026</button>
+    <button class="rel-lb-btn active" onclick="relSetLookback('all',this)" data-yl="rel-span">2020–2026</button>
     <button class="rel-lb-btn" onclick="relSetLookback('1yr',this)">LAST 12 MONTHS</button>
-    <button class="rel-lb-btn" onclick="relSetLookback('2026',this)">2026 ONLY</button>
+    <button class="rel-lb-btn" onclick="relSetLookback('ytd',this)" data-yl="ytd-only">2026 ONLY</button>
   </div>
 
   <!-- Event type tabs -->
@@ -3288,7 +3288,7 @@
 
 <!-- RELIEF RALLIES -->
 <div class="es-panel" id="es-relief">
-  <div class="es-section">RELIEF RALLY STATISTICS — CLEAN PULLBACKS FROM PEAK 1993–2026</div>
+  <div class="es-section">RELIEF RALLY STATISTICS — CLEAN PULLBACKS FROM PEAK <span data-yl="hist-span">1993–2026</span></div>
   <p style="font-size:11px;color:var(--text3);margin:0 0 14px;line-height:1.6;">
     Identifies pullbacks of the specified depth from a local peak with no interim rally &gt;1.5% during the drop.
     Measures the subsequent bounce: size, duration, Fibonacci retracement level, and forward returns.

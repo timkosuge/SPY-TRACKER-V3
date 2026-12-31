@@ -2,7 +2,7 @@ name: SPY Daily Tracker
 
 on:
   schedule:
-    - cron: '30 13-21 * * 1-5'
+    - cron: '7 14-23 * * 1-5'
     - cron: '0 14,15 * * 1-5'
   workflow_dispatch:
 

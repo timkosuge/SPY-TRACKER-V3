@@ -43,7 +43,7 @@ def daily_tests(conn):
         d, o, h, l, c = rows[i]; pc = rows[i - 1][4]
         recs.append({"date": d, "on": (o / pc - 1) * 100, "day": (c / o - 1) * 100, "dow": date.fromisoformat(d).weekday(), "prev_day": (rows[i - 1][4] / rows[i - 1][1] - 1) * 100, "gap_days": (date.fromisoformat(d) - date.fromisoformat(rows[i - 1][0])).days})
     last = date.fromisoformat(rows[-1][0])
-    eras = {"1993-2009": [r for r in recs if r["date"] < "2010-01-01"], "2010-2026": [r for r in recs if r["date"] >= "2010-01-01"], "3y": [r for r in recs if r["date"] >= last.replace(year=last.year - 3).isoformat()]}
+    eras = {"1993-2009": [r for r in recs if r["date"] < "2010-01-01"], "2010_on": [r for r in recs if r["date"] >= "2010-01-01"], "3y": [r for r in recs if r["date"] >= last.replace(year=last.year - 3).isoformat()]}
     for era, s in eras.items():
         if not s:
             continue
@@ -56,7 +56,7 @@ def daily_tests(conn):
         same_c = sum(1 for r in ctrl if sign(r["day"]) == sign(r["prev_day"]))
         gap_fade = sum(1 for r in mon if r["on"] != 0 and sign(r["day"]) != sign(r["on"])); gap_n = sum(1 for r in mon if r["on"] != 0)
         gap_fade_c = sum(1 for r in oth if r["on"] != 0 and sign(r["day"]) != sign(r["on"])); gap_n_c = sum(1 for r in oth if r["on"] != 0)
-        out[era] = {"n": len(s), "start": s[0]["date"], "cum_overnight": round(cum_on, 1), "cum_session": round(cum_day, 1),
+        out[era] = {"n": len(s), "start": s[0]["date"], "end": s[-1]["date"], "cum_overnight": round(cum_on, 1), "cum_session": round(cum_day, 1),
                     "overnight_share_of_variance": round(var_on / (var_on + var_day) * 100, 1),
                     "median_abs_overnight": round(percentile([abs(r["on"]) for r in s], 0.5), 3), "median_abs_session": round(percentile([abs(r["day"]) for r in s], 0.5), 3),
                     "monday_gap_median_abs": round(percentile([abs(r["on"]) for r in mon], 0.5), 3) if mon else None, "other_gap_median_abs": round(percentile([abs(r["on"]) for r in oth], 0.5), 3),
@@ -176,7 +176,7 @@ def overnight_tests(conn):
 
 def verdicts(daily, session, overnight):
     V = []
-    d = daily.get("2010-2026") or {}
+    d = daily.get("2010_on") or {}
     if d:
         V.append({"topic": "Overnight vs session", "level": "finding", "text": f"Since 2010 the return has come overnight: close-to-open compounded to {d['cum_overnight']:+.0f}% against {d['cum_session']:+.0f}% open-to-close. The size of the move has not: overnight is {d['overnight_share_of_variance']:.0f}% of daily variance and a typical session moves {d['median_abs_session']:.2f}% against {d['median_abs_overnight']:.2f}% overnight."})
         mc, wc = d["monday_continues_friday"], d["weekday_continues_prior"]
@@ -214,7 +214,7 @@ def ct_time(hhmm_et):
 
 def add_headlines(V, daily, session, overnight):
     """A short headline and a one-line reason for each verdict, from the same figures its text uses."""
-    d = daily.get("2010-2026") or {}
+    d = daily.get("2010_on") or {}
     z = session.get("zones") or {}
     lc = session.get("london_close") or {}
     mvf = (session.get("monday_vs_friday") or {}).get("same_direction") or {}
