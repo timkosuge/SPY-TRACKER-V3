@@ -1292,10 +1292,6 @@ function renderVolume(sd,md){
     <div class="cond-row"><span class="cond-key">Close 1H %</span><span class="cond-val">${v.close_1h_pct?fmt(v.close_1h_pct,1)+'%':'—'}</span></div>`;
 }
 
-// ─────────────────────────────────────────────
-// AI FEATURES
-// ─────────────────────────────────────────────
-
 let _md = null, _sd = null, _spyIntraday = null;
 
 // Cache last good intraday snapshot so volume/session panels survive pre-market & overnight
@@ -1316,137 +1312,6 @@ function loadIntradayCache() {
   } catch(e) {}
   return null;
 }
-const chatHistory = [];
-
-
-// Build compact data context for AI
-function buildContext(md, sd) {
-  const q = md?.quotes || {}, spy = q['SPY'] || {}, vixQ = q['^VIX'] || {};
-  const fg = md?.fear_greed || {}, o = md?.options_summary || {};
-  const tnx = q['^TNX'] || {}, irx = q['^IRX'] || {}, tyx = q['^TYX'] || {};
-  const wems = md?.weekly_em || [], stats = md?.wem_stats || {};
-  const wem = activeWem(wems);
-  const day = sd?.[0] || {}, prev = sd?.[1] || {}, m = day.measurements || {}, v = day.volume_analysis || {};
-  const gex = md?.gex || {};
-  const fgVal = fg.value != null ? fg.value : fg.score;
-  const oc=m.oc_pts??m.open_to_close, ocp=m.oc_pct??m.pct_open_to_close;
-  const rng=m.range_pts??m.day_range;
-  const last30 = (sd||[]).slice(0,30).filter(d=>d.volume>0);
-  const avg30vol = last30.length ? Math.round(last30.reduce((a,d)=>a+d.volume,0)/last30.length) : 0;
-  const vsAvg = avg30vol && day.volume ? ((day.volume-avg30vol)/avg30vol*100) : null;
-  const todayDate = new Date();
-  const dow = todayDate.getDay();
-  const wsd = new Date(todayDate); wsd.setDate(todayDate.getDate()-(dow===0?6:dow-1));
-  const weekRows = (sd||[]).filter(r=>r.date>=wsd.toISOString().split('T')[0]);
-  const wOpen = weekRows.length ? weekRows[weekRows.length-1].open : null;
-  const wHigh = weekRows.length ? Math.max(...weekRows.map(r=>r.high||0)) : null;
-  const wLow  = weekRows.length ? Math.min(...weekRows.filter(r=>r.low).map(r=>r.low)) : null;
-  const mStr = todayDate.toISOString().slice(0,7);
-  const mRows = (sd||[]).filter(r=>r.date?.startsWith(mStr));
-  const mOpen = mRows.length ? mRows[mRows.length-1].open : null;
-  const mHigh = mRows.length ? Math.max(...mRows.map(r=>r.high||0)) : null;
-  const mLow  = mRows.length ? Math.min(...mRows.filter(r=>r.low).map(r=>r.low)) : null;
-  const hvns = (sd||[]).filter(r=>r.volume_analysis?.hvn_price).slice(0,5)
-    .map(r=>`$${fmt(r.volume_analysis.hvn_price,2)}(${r.date?.slice(5)})`).join(', ');
-  const cur = spy.price||0;
-  const gaps = [];
-  for(let i=0;i<Math.min((sd||[]).length-1,60);i++){
-    const t2=sd[i], p2=sd[i+1];
-    if(!t2?.open||!p2?.close) continue;
-    const gs=parseFloat(t2.open)-parseFloat(p2.close);
-    if(Math.abs(gs)/parseFloat(p2.close)*100<GAP_THRESHOLD_PCT) continue;
-    let filled=false;
-    for(let j=i-1;j>=0;j--){
-      if(!sd[j]?.low||!sd[j]?.high) continue;
-      if(gs>0&&parseFloat(sd[j].low)<=p2.close){filled=true;break;}
-      if(gs<0&&parseFloat(sd[j].high)>=p2.close){filled=true;break;}
-    }
-    if(!filled&&Math.abs(cur-p2.close)<=15)
-      gaps.push(`$${fmt(p2.close,2)} ${gs>0?'(gap up)':'(gap dn)'} ${p2.date}`);
-  }
-  const sectors = ['XLK','XLF','XLE','XLV','XLI','XLY','XLP','XLB','XLRE','XLU','XLC'];
-  const sectorStr = sectors.map(s => q[s] ? `${s}:${fmt(q[s].pct_change,2)}%` : '').filter(Boolean).join(' ');
-  const spread = tnx.price && irx.price ? (tnx.price - irx.price) : null;
-  const mp = (md?.max_pain || [])[0];
-  const SPY_ATH = 697.84;
-  const athDist = spy.price ? (spy.price - SPY_ATH).toFixed(2) : null;
-  const athPct  = spy.price ? ((spy.price - SPY_ATH)/SPY_ATH*100).toFixed(2) : null;
-
-  // Expiry context
-  const mpAll = md?.max_pain || [];
-  const todayStr = todayDate.toISOString().slice(0,10);
-  const thisFri = new Date(todayDate); thisFri.setDate(todayDate.getDate()+(dow===5?0:(5-dow+7)%7));
-  const thisFriStr = thisFri.toISOString().slice(0,10);
-  const getMonthlyOpex = () => {
-    const d=new Date(); d.setDate(1); let fc=0;
-    while(fc<3){d.setDate(d.getDate()+1);if(d.getDay()===5)fc++;}
-    if(d<todayDate){d.setMonth(d.getMonth()+1);d.setDate(1);fc=0;
-      while(fc<3){d.setDate(d.getDate()+1);if(d.getDay()===5)fc++;}}
-    return d.toISOString().slice(0,10);
-  };
-  const monthlyStr = getMonthlyOpex();
-  const mpLines = mpAll.slice(0,6).map(m2 => {
-    const ed=new Date(m2.expiry+'T00:00:00'), edow=ed.getDay();
-    const dayName=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][edow];
-    const label = m2.expiry===todayStr?'0DTE-TODAY':m2.expiry===monthlyStr?'MONTHLY-OPEX':edow===5?'WEEKLY-OPEX-Fri':`${dayName}-expiry`;
-    return `  ${m2.expiry}[${label}] DTE:${m2.dte} MaxPain:$${fmt(m2.max_pain,2)} dist:${m2.dist_from_spot>=0?'+':''}${fmt(m2.dist_from_spot,2)} OI:${fmtK(m2.total_oi||0)}`;
-  }).join('\n');
-
-  return `SPY TRACKER — ${todayDate.toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric',year:'numeric'})}
-
-PRICE: SPY $${fmt(spy.price,2)} | ${sign(spy.pct_change)}${fmt(spy.pct_change,2)}% | chg: ${sign(spy.change)}$${fmt(spy.change,2)}
-ATH ($${SPY_ATH}): ${athDist>=0?'+':''}${athDist} (${athPct}%)
-
-OHLC:
-  Today:    O:$${fmt(day.open||spy.open,2)} H:$${fmt(day.high||spy.high,2)} L:$${fmt(day.low||spy.low,2)} C:$${fmt(spy.price,2)}
-  Prev Day: O:$${fmt(prev.open,2)} H:$${fmt(prev.high,2)} L:$${fmt(prev.low,2)} C:$${fmt(prev.close,2)}
-  This Week: O:$${fmt(wOpen,2)} H:$${fmt(wHigh,2)} L:$${fmt(wLow,2)}
-  This Month: O:$${fmt(mOpen,2)} H:$${fmt(mHigh,2)} L:$${fmt(mLow,2)}
-
-WEM (static): Low:$${fmt(wemBand(wem)?.lo,2)} Mid:$${fmt(wemBand(wem)?.mid,2)} High:$${fmt(wemBand(wem)?.hi,2)} ±$${fmt(wemBand(wem)?.half,2)} IV:${fmt((wem?.atm_iv||0)*100,2)}%
-  History: ${stats.total_weeks||0} weeks, ${fmt(stats.pct_inside,1)}% closed inside WEM
-
-HVNs (recent): ${hvns||'none'}
-Unfilled gaps (within $15): ${gaps.length?gaps.join(' | '):'none'}
-
-VOLUME: Today:${fmtK(day.volume||0)} | 30d avg:${fmtK(avg30vol)} | vs avg:${vsAvg!=null?(vsAvg>=0?'+':'')+fmt(vsAvg,1)+'%':'N/A'}
-  Open 1H:${fmtK(v.open_1h||0)} (${fmt(v.open_1h_pct,1)}%) Close 1H:${fmtK(v.close_1h||0)} (${fmt(v.close_1h_pct,1)}%)
-
-VOLATILITY: VIX:${fmt(vixQ.price,2)} (${sign(vixQ.pct_change)}${fmt(vixQ.pct_change,2)}%) | VIX3M:${fmt(q['^VIX3M']?.price,2)} | VVIX:${fmt(q['^VVIX']?.price,2)} | SKEW:${fmt(q['^SKEW']?.price,1)}
-  PCR:${fmt(o.pc_ratio_vol,3)} | F&G:${fgVal||'N/A'}/100 | ATM IV: ${fmt((wem?.atm_iv || 0) * 100, 2)}%
-
-OPTIONS — Today is ${['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][dow]}.
-  RULE: Mon/Wed = mid-week 0DTE only. Friday = WEEKLY OPEX. NEVER say "todays expiry" unless today is Friday.
-${mpLines||'  No max pain data'}
-  GEX: ${gex.regime||'N/A'} | Net:${fmtGex(gex.net_gex)} | Flip:$${gex.flip_point||'N/A'} | Supp:$${gex.support||'N/A'} | Res:$${gex.resistance||'N/A'}
-  PCR OI:${fmt(o.pc_ratio_oi,3)} | Call OI:${fmtK(o.total_call_oi||0)} | Put OI:${fmtK(o.total_put_oi||0)}
-
-RATES: 10YR:${fmt(tnx.price,3)}% 3MO:${fmt(irx.price,3)}% 30YR:${fmt(tyx.price,3)}% Spread(10Y−3M):${spread!=null?fmt(spread,3)+'%':'N/A'}
-  DXY:${fmt(q['DX-Y.NYB']?.price,2)} Gold:$${fmt(q['GC=F']?.price,0)} Oil:$${fmt(q['CL=F']?.price,2)} BTC:$${fmt(q['BTC-USD']?.price,0)}
-
-SECTORS: ${sectorStr}`;
-}
-
-// Call AI proxy
-async function callAI(messages, system, maxTokens = 800) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 60000);
-  let resp;
-  try {
-    resp = await fetch('/ai', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages, system, max_tokens: maxTokens }),
-      signal: ctrl.signal
-    });
-  } catch (e) {
-    throw new Error(e.name === 'AbortError' ? 'AI request timed out after 60 seconds' : e.message);
-  } finally { clearTimeout(timer); }
-  const data = await resp.json();
-  if (data.error) throw new Error(data.error);
-  return data.content;
-}
-
 // ─── MEDIA PLAYER ─────────────────────────────────────────────────────────────
 // Two embed strategies:
 // 1. Live channels: the channel's current live video, resolved by /ytlive
@@ -1942,487 +1807,6 @@ function clearJournal() {
     _journalEntries = [];
     saveJournal();
     renderJournalEntries();
-  }
-}
-
-// ─── TAB INIT HOOKS ────────────────────────────────────────────────────────────
-// Chat
-
-// Pattern alerts
-function aiDayKey() { return etToday(); }
-function aiCacheRead(name) {
-  try {
-    const raw = localStorage.getItem('spy_ai_' + name);
-    if (!raw) return null;
-    const v = JSON.parse(raw);
-    return (v && v.day === aiDayKey() && v.html) ? v : null;
-  } catch (e) { return null; }
-}
-function aiCacheWrite(name, el) {
-  const at = Date.now();
-  try { localStorage.setItem('spy_ai_' + name, JSON.stringify({ day: aiDayKey(), at, html: el.innerHTML })); } catch (e) {}
-  const stamp = el.parentElement && el.parentElement.querySelector('.ai-written-at');
-  if (stamp) stamp.textContent = aiWrittenAt(at);
-}
-function aiCacheClear() {
-  try { Object.keys(localStorage).filter(k => k.startsWith('spy_ai_')).forEach(k => localStorage.removeItem(k)); } catch (e) {}
-}
-function aiServe(name, el, force) {
-  if (force) { try { localStorage.removeItem('spy_ai_' + name); } catch (e) {} return false; }
-  const c = aiCacheRead(name);
-  if (!c) return false;
-  el.innerHTML = c.html;
-  el.classList.remove('loading');
-  const stamp = el.parentElement && el.parentElement.querySelector('.ai-written-at');
-  if (stamp) stamp.textContent = aiWrittenAt(c.at);
-  return true;
-}
-function aiWrittenAt(ts) {
-  return 'Written ' + new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' }) + ' CT';
-}
-window.aiCacheClear = aiCacheClear;
-
-function runPatternAlerts(md, sd) {
-  const el = document.getElementById('aiAlerts');
-  if (!el) return;
-  const q = md?.quotes || {}, vixQ = q['^VIX'] || {}, o = md?.options_summary || {};
-  const tnx = q['^TNX'] || {}, irx = q['^IRX'] || {};
-  const fg = md?.fear_greed || {}, fgVal = fg.value != null ? fg.value : fg.score;
-  const wems = md?.weekly_em || [];
-  const wem = activeWem(wems);
-  const spy = q['SPY'] || {}, day = sd?.[0] || {};
-  const alerts = [];
-
-  // VIX alerts
-  if (vixQ.price > 35) alerts.push({ level: 'high', icon: '🔴', text: `VIX at ${fmt(vixQ.price,1)} — EXTREME volatility. Market in fear mode.`, badge: 'EXTREME' });
-  else if (vixQ.price > 25) alerts.push({ level: 'med', icon: '🟠', text: `VIX elevated at ${fmt(vixQ.price,1)} — Above normal. Expect wide ranges.`, badge: 'ELEVATED' });
-  else if (vixQ.price < 15) alerts.push({ level: 'info', icon: '🟢', text: `VIX at ${fmt(vixQ.price,1)} — Very low volatility. Complacency risk.`, badge: 'LOW VOL' });
-
-  // VIX spike intraday
-  if (vixQ.pct_change > 15) alerts.push({ level: 'high', icon: '⚡', text: `VIX spiked +${fmt(vixQ.pct_change,1)}% today — significant fear expansion.`, badge: 'VIX SPIKE' });
-
-  // PCR
-  if (o.pc_ratio_vol > 1.5) alerts.push({ level: 'high', icon: '🐻', text: `Put/Call ratio ${fmt(o.pc_ratio_vol,3)} — Heavy put buying. Bearish positioning.`, badge: 'BEARISH PCR' });
-  else if (o.pc_ratio_vol < 0.5) alerts.push({ level: 'med', icon: '🐂', text: `Put/Call ratio ${fmt(o.pc_ratio_vol,3)} — Heavy call buying. Potential complacency.`, badge: 'BULLISH PCR' });
-
-  // Fear & Greed extremes
-  if (fgVal != null && fgVal <= 15) alerts.push({ level: 'high', icon: '😱', text: `Fear & Greed at ${fgVal} — Extreme Fear. Historically a contrarian buy signal.`, badge: 'EXTREME FEAR' });
-  else if (fgVal != null && fgVal >= 85) alerts.push({ level: 'med', icon: '😤', text: `Fear & Greed at ${fgVal} — Extreme Greed. Caution warranted.`, badge: 'EXTREME GREED' });
-
-  // WEM breach
-  if (wem && spy.price) {
-    const _b = wemBand(wem) || wem; const _lo = _b.lo ?? wem.wem_low, _hi = _b.hi ?? wem.wem_high;
-    if (spy.price < _lo) alerts.push({ level: 'high', icon: '📉', text: `SPY at $${fmt(spy.price,2)} is BELOW WEM Low $${fmt(_lo,2)} — WEM breached to downside by $${fmt(_lo-spy.price,2)}.`, badge: 'WEM BREACH' });
-    else if (spy.price > _hi) alerts.push({ level: 'high', icon: '📈', text: `SPY at $${fmt(spy.price,2)} is ABOVE WEM High $${fmt(_hi,2)} — WEM breached to upside by $${fmt(spy.price-_hi,2)}.`, badge: 'WEM BREACH' });
-    else if (spy.price < _lo * 1.005) alerts.push({ level: 'med', icon: '⚠️', text: `SPY approaching WEM Low $${fmt(_lo,2)} — currently $${fmt(spy.price-_lo,2)} away.`, badge: 'NEAR WEM LOW' });
-    else if (spy.price > _hi * 0.995) alerts.push({ level: 'med', icon: '⚠️', text: `SPY approaching WEM High $${fmt(_hi,2)} — currently $${fmt(_hi-spy.price,2)} away.`, badge: 'NEAR WEM HIGH' });
-  }
-
-  // Yield curve
-  if (tnx.price && irx.price) {
-    const spread = tnx.price - irx.price;
-    if (spread < 0) alerts.push({ level: 'med', icon: '🔄', text: `Yield curve INVERTED — 10yr ${fmt(tnx.price,3)}% vs 3-month bill ${fmt(irx.price,3)}%. Spread: ${fmt(spread,3)}%.`, badge: 'INVERTED CURVE' });
-  }
-
-  // High volume
-  if (day.volume && sd?.[1]?.volume) {
-    const avgVol = sd.slice(1, 6).reduce((a,d) => a + (d.volume||0), 0) / Math.min(sd.length-1, 5);
-    if (day.volume > avgVol * 1.5) alerts.push({ level: 'info', icon: '📊', text: `Today's volume ${fmtK(day.volume)} is ${fmt(day.volume/avgVol*100-100,0)}% above recent average. High conviction move.`, badge: 'HIGH VOLUME' });
-  }
-
-  // Sector divergence
-  const sectorPcts = ['XLK','XLF','XLE','XLV','XLI','XLY','XLP','XLB','XLRE','XLU'].map(s => q[s]?.pct_change || 0);
-  const maxSec = Math.max(...sectorPcts), minSec = Math.min(...sectorPcts);
-  if (maxSec - minSec > 3) alerts.push({ level: 'info', icon: '🔀', text: `Wide sector divergence: ${fmt(maxSec-minSec,1)}% spread between best and worst sector today.`, badge: 'DIVERGENCE' });
-
-  if (!alerts.length) {
-    el.innerHTML = '<div class="no-data" style="color:var(--green)">✓ No unusual patterns detected</div>';
-    return;
-  }
-
-  const levelClass = { high: 'alert-high', med: 'alert-med', low: 'alert-low', info: 'alert-info' };
-  const badgeColor = { high: '#ff3355', med: '#ff8800', low: '#ffcc00', info: '#00ccff' };
-  el.innerHTML = `<div class="alert-bar">${alerts.map(a => `
-    <div class="alert-pill ${levelClass[a.level]}">
-      <span class="al-icon">${a.icon}</span>
-      <span class="al-text">${a.text}</span>
-      <span class="al-badge" style="color:${badgeColor[a.level]};background:${badgeColor[a.level]}22;border:1px solid ${badgeColor[a.level]}44">${a.badge}</span>
-    </div>`).join('')}</div>`;
-}
-
-// Daily summary
-async function generateSummary(md, sd, forceRefresh) {
-  const el = document.getElementById('aiSummary');
-  if (!el) return;
-
-  if (aiServe('summary', el, forceRefresh)) return;
-  if (window._aiSummaryRunning) return;
-  window._aiSummaryRunning = true;
-
-  el.textContent = '';
-  el.classList.add('loading');
-
-  const badge = document.getElementById('aiSummaryModel');
-
-  try {
-    const context = buildContext(md, sd);
-
-    const system = `You are a veteran SPY day trader with 20 years on a prop desk. You've seen every kind of market — crashes, melt-ups, Fed-induced whipsaws, retail-driven squeezes, and the usual daily nonsense. You're sharp, sardonic, and deeply knowledgeable. You call it like you see it. You do not sugarcoat, you do not hedge every sentence with disclaimers, and you have zero patience for financial media clichés.
-
-Your job is to write the daily market overview that greets traders when they open this dashboard. It should be intelligent, entertaining, and genuinely useful. Think of it as your morning briefing to a desk of experienced traders who can handle the truth and appreciate a dry sense of humor.
-
-PERSONALITY RULES:
-- Be blunt and direct. No "it remains to be seen" or "investors are monitoring."
-- Dry wit and sarcasm are welcome — especially about the Fed, retail behavior, analyst consensus, or anything absurd in the data.
-- Funny is good. Forced is not. Don't try to be funny every sentence.
-- Strong opinions are fine when backed by the data. Hedge with data, not words.
-- You can be irreverent about things that deserve it. The market is not sacred.
-- Write like a smart human being, not a robot or a Bloomberg terminal.
-- No bullet points. No headers. Just flowing paragraphs.
-
-FORMAT:
-- 3 to 5 paragraphs. Each one punchy and substantive.
-- Start with where SPY actually is and what it means in plain English — do not open with "As of today."
-- Hit the key levels, volatility regime, notable cross-market signals, and any options structure that matters.
-- End with something honest — the real risk, the real opportunity, or the thing everyone is ignoring.
-- Use actual numbers from the data. Don't make things up. Don't round unless it makes sense.
-
-CRITICAL OPTIONS RULES:
-- Mon/Tue/Wed/Thu expiries are mid-week 0DTE noise. Only Friday is the WEEKLY OPEX.
-- Never say "this weeks expiry" about a Wednesday. The weekly is Friday.
-- Reference max pain only for Friday and monthly expiries — they are the ones that matter for positioning.
-
-\n\n${context}`;
-
-    const userMsg = `Write todays market overview. Give me the full picture — where SPY stands relative to key structure, what volatility is signaling, what the options market is pricing in, what is working cross-asset, and what the real story is that most people are probably missing or misreading. Be honest about what is clear, what is murky, and what is actually interesting today. Write it like you are talking to traders who know what they are doing.`;
-
-    const reply = await callAI([{ role: 'user', content: userMsg }], system, 900);
-
-    el.classList.remove('loading');
-
-    // Render paragraphs with spacing
-    const paras = reply.split('\n\n').filter(p => p.trim());
-    if (paras.length > 1) {
-      el.innerHTML = paras.map(p => `<div class="ov-para">${p.trim().replace(/\n/g, '<br>')}</div>`).join('');
-    } else {
-      el.innerHTML = reply.replace(/\n/g, '<br>');
-    }
-
-    if (badge) badge.textContent = '● GROK';
-    aiCacheWrite('summary', el);
-
-  } catch(e) {
-    el.classList.remove('loading');
-    el.innerHTML = `<span style="color:var(--text3);font-size:12px;">Overview unavailable — ${e.message}</span>`;
-    if (badge) { badge.textContent = '● ERROR'; badge.style.color = '#ff3355'; }
-  } finally {
-    window._aiSummaryRunning = false;
-  }
-}
-
-async function generateTradeIdeas(md, sd, forceRefresh) {
-  const el = document.getElementById('aiTradeIdeas');
-  if (!el) return;
-  if (aiServe('ideas', el, forceRefresh)) return;
-  if (window._aiRun_ideas) return;
-  window._aiRun_ideas = true;
-  try {
-    const context = buildContext(md, sd);
-    const reply = await callAI(
-      [{ role: 'user', content: 'Give 3 specific SPY trade setups. Use OHLC levels, WEM range, HVNs, unfilled gaps, GEX levels (flip/support/resistance), and volatility regime. Each on one line: DIRECTION · SETUP · KEY LEVEL · INVALIDATION. Use actual dollar levels.' }],
-      `You are a professional SPY trader with access to full market data including price structure, GEX (flip/support/resistance), max pain by expiry (labeled correctly — Wed=0DTE, Fri=weekly OPEX), breadth, and volume. Be specific with real numbers.\n\n${context}`,
-      300
-    );
-    el.innerHTML = reply.split('\n').filter(l=>l.trim()).map((line,i) => {
-      const isBull = /call|bull|long/i.test(line);
-      const isBear = /put|bear|short/i.test(line);
-      const c = isBull?'#00ff88':isBear?'#ff3355':'#00ccff';
-      return `<div style="padding:7px 10px;margin-bottom:5px;background:var(--bg3);border-left:3px solid ${c};border-radius:0 3px 3px 0;font-size:12px;line-height:1.5;color:var(--text2);">
-        <span style="font-family:'Orbitron',monospace;font-size:8px;color:${c};margin-right:6px;">${i+1}</span>${line.trim()}
-      </div>`;
-    }).join('');
-    aiCacheWrite('ideas', el);
-  } catch(e) {
-    el.innerHTML = `<div class="no-data">Unavailable — ${e.message}</div>`;
-  } finally { window._aiRun_ideas = false; }
-}
-
-// Level analysis
-async function generateLevelAnalysis(md, sd, forceRefresh) {
-  const el = document.getElementById('aiLevelAnalysis');
-  if (!el) return;
-  if (aiServe('levels', el, forceRefresh)) return;
-  if (window._aiRun_levels) return;
-  window._aiRun_levels = true;
-  try {
-    const q = md.quotes||{}, spy = q['SPY']||{};
-    const cur = spy.price||0;
-    const today = sd?.[0]||{}, prev = sd?.[1]||{};
-
-    // Today OHLC
-    const dOpen = spy.open||today.open, dHigh = spy.high||today.high, dLow = spy.low||today.low;
-
-    // Previous day
-    const prevClose=prev.close, prevHigh=prev.high, prevLow=prev.low, prevOpen=prev.open;
-
-    // Weekly (current week rows)
-    const todayDate = new Date();
-    const dow = todayDate.getDay();
-    const wsd = new Date(todayDate);
-    wsd.setDate(todayDate.getDate() - (dow===0?6:dow-1));
-    const ws = wsd.toISOString().split('T')[0];
-    const weekRows = (sd||[]).filter(r=>r.date>=ws);
-    const wOpen = weekRows.length ? weekRows[weekRows.length-1].open : null;
-    const wHigh = weekRows.length ? Math.max(...weekRows.map(r=>r.high||0)) : null;
-    const wLow  = weekRows.length ? Math.min(...weekRows.filter(r=>r.low).map(r=>r.low)) : null;
-
-    // Monthly
-    const mStr = todayDate.toISOString().slice(0,7);
-    const mRows = (sd||[]).filter(r=>r.date?.startsWith(mStr));
-    const mOpen = mRows.length ? mRows[mRows.length-1].open : null;
-    const mHigh = mRows.length ? Math.max(...mRows.map(r=>r.high||0)) : null;
-    const mLow  = mRows.length ? Math.min(...mRows.filter(r=>r.low).map(r=>r.low)) : null;
-
-    // Pre-market
-    const pmPrice = spy.pre_market_price||spy.preMarketPrice||null;
-
-    // WEM — objective, IV-derived
-    const wems = md.weekly_em||[];
-    const wem = activeWem(wems);
-
-    // HVN last 5 sessions
-    const hvns = (sd||[]).slice(0,5)
-      .filter(r=>r.volume_analysis?.hvn_price)
-      .map(r=>`$${fmt(r.volume_analysis.hvn_price,2)} (${r.date?.slice(5)})`);
-
-    // Unfilled gaps within $20
-    const gaps = [];
-    for(let i=0;i<(sd||[]).length-1;i++){
-      const t2=sd[i], p2=sd[i+1];
-      if(!t2.open||!p2.close) continue;
-      const gs=t2.open-p2.close;
-      if(Math.abs(gs)/p2.close*100<GAP_THRESHOLD_PCT) continue;
-      let filled=false;
-      for(let j=i-1;j>=0;j--){
-        const c=sd[j];
-        if(!c.low||!c.high) continue;
-        if(gs>0&&c.low<=p2.close){filled=true;break;}
-        if(gs<0&&c.high>=p2.close){filled=true;break;}
-      }
-      if(!filled&&Math.abs(cur-p2.close)<=20)
-        gaps.push(`$${fmt(p2.close,2)} ${gs>0?'(gap up)':'(gap down)'} from ${p2.date}`);
-    }
-
-    const context = `SPY: $${fmt(cur,2)}
-
-TODAY OHLC: O $${fmt(dOpen,2)} | H $${fmt(dHigh,2)} | L $${fmt(dLow,2)}
-PREV DAY: O $${fmt(prevOpen,2)} | H $${fmt(prevHigh,2)} | L $${fmt(prevLow,2)} | C $${fmt(prevClose,2)}
-THIS WEEK: O $${fmt(wOpen,2)} | H $${fmt(wHigh,2)} | L $${fmt(wLow,2)}
-THIS MONTH: O $${fmt(mOpen,2)} | H $${fmt(mHigh,2)} | L $${fmt(mLow,2)}
-PRE-MARKET: ${pmPrice?'$'+fmt(pmPrice,2):'not available'}
-WEM RANGE (static): Low $${fmt(wemBand(wem)?.lo,2)} / Mid $${fmt(wemBand(wem)?.mid,2)} / High $${fmt(wemBand(wem)?.hi,2)} (±$${fmt(wemBand(wem)?.half,2)})
-HIGH VOLUME NODES (last 5 days): ${hvns.length?hvns.join(', '):'none found'}
-UNFILLED GAPS within $20: ${gaps.length?gaps.join(', '):'none found'}`;
-
-    const reply = await callAI(
-      [{ role: 'user', content: `Analyze these objective price levels in 3-4 sentences. Where is price relative to key OHLC levels? Which levels are acting as support or resistance right now? Are any gaps or HVNs nearby that matter? What is the single most important level to watch?\n\n${context}` }],
-      'You are a technical analyst who uses only objective price action levels: OHLC structure, volume nodes, unfilled gaps, and IV-derived expected move ranges. No GEX, no sentiment, no indicators. Be specific with exact dollar levels from the data provided.',
-      400
-    );
-    el.innerHTML = `<div style="font-size:13px;line-height:1.7;color:var(--text2);">${reply.replace(/\n/g,'<br>')}</div>`;
-    aiCacheWrite('levels', el);
-  } catch(e) {
-    el.innerHTML = `<div class="no-data">Unavailable — ${e.message}</div>`;
-  } finally { window._aiRun_levels = false; }
-}
-
-
-async function generateVolumeAnalysis(md, sd, forceRefresh) {
-  const el = document.getElementById('aiVolumeAnalysis');
-  if (!el) return;
-  if (aiServe('volume', el, forceRefresh)) return;
-  if (window._aiRun_volume) return;
-  window._aiRun_volume = true;
-  try {
-    const q = md.quotes||{}, spy = q['SPY']||{};
-    const today = sd?.[0]||{};
-    const va = today.volume_analysis||{};
-
-    // Today's volume
-    const todayVol = today.volume || spy.volume || 0;
-
-    // 30-day average
-    const last30 = (sd||[]).slice(0,30).filter(d=>d.volume>0);
-    const avg30 = last30.length ? Math.round(last30.reduce((a,d)=>a+d.volume,0)/last30.length) : 0;
-
-    // 5-day average
-    const last5 = (sd||[]).slice(0,5).filter(d=>d.volume>0);
-    const avg5 = last5.length ? Math.round(last5.reduce((a,d)=>a+d.volume,0)/last5.length) : 0;
-
-    // Today vs averages
-    const vsAvg30 = avg30 ? ((todayVol-avg30)/avg30*100) : null;
-    const vsAvg5  = avg5  ? ((todayVol-avg5)/avg5*100)   : null;
-
-    // Highest volume days in last 30 (top 3)
-    const topVolDays = [...last30].sort((a,b)=>b.volume-a.volume).slice(0,3)
-      .map(d=>`${d.date}: ${fmtK(d.volume)}`);
-
-    // Lowest volume days (context)
-    const lowVolDays = [...last30].sort((a,b)=>a.volume-b.volume).slice(0,2)
-      .map(d=>`${d.date}: ${fmtK(d.volume)}`);
-
-    // Weekly volume (current week)
-    const todayDate = new Date();
-    const dow = todayDate.getDay();
-    const wsd = new Date(todayDate);
-    wsd.setDate(todayDate.getDate() - (dow===0?6:dow-1));
-    const ws = wsd.toISOString().split('T')[0];
-    const weekRows = (sd||[]).filter(r=>r.date>=ws&&r.volume>0);
-    const weekVol = weekRows.reduce((a,d)=>a+d.volume,0);
-    const avgWeekVol = last30.length>=5 ? Math.round(
-      Array.from({length:6},(_,i)=>{
-        const rows=(sd||[]).slice(i*5,(i+1)*5).filter(d=>d.volume>0);
-        return rows.reduce((a,d)=>a+d.volume,0);
-      }).filter(v=>v>0).reduce((a,b)=>a+b,0) / 6
-    ) : 0;
-
-    // HVN prices last 5 sessions
-    const hvns = (sd||[]).slice(0,5)
-      .filter(r=>r.volume_analysis?.hvn_price)
-      .map(r=>`$${fmt(r.volume_analysis.hvn_price,2)} on ${r.date?.slice(5)} (${fmtK(r.volume_analysis.hvn_volume||0)} shares)`);
-
-    // Session breakdown today
-    const openPct  = va.open_1h_pct  || null;
-    const closePct = va.close_1h_pct || null;
-    const peakTime = va.peak_time    || null;
-    const peakVol  = va.peak_volume  || null;
-
-    // Volume trend — last 10 days direction
-    const last10 = (sd||[]).slice(0,10).filter(d=>d.volume>0).map(d=>d.volume);
-    const trend = last10.length >= 4
-      ? (last10.slice(0,5).reduce((a,b)=>a+b,0)/5) > (last10.slice(5).reduce((a,b)=>a+b,0)/Math.max(last10.slice(5).length,1))
-        ? 'declining over the last 10 sessions'
-        : 'expanding over the last 10 sessions'
-      : 'insufficient data';
-
-    const context = `SPY Volume Analysis
-
-TODAY: ${fmtK(todayVol)} shares
-30-DAY AVG: ${fmtK(avg30)} | Today is ${vsAvg30!=null?(vsAvg30>=0?'+':'')+fmt(vsAvg30,1)+'% vs 30d avg':'N/A'}
-5-DAY AVG:  ${fmtK(avg5)}  | Today is ${vsAvg5!=null?(vsAvg5>=0?'+':'')+fmt(vsAvg5,1)+'% vs 5d avg':'N/A'}
-
-VOLUME TREND: ${trend}
-
-THIS WEEK TOTAL: ${fmtK(weekVol)} (avg weekly ~${fmtK(avgWeekVol)})
-
-TOP VOLUME DAYS (last 30): ${topVolDays.join(' | ')}
-LOWEST VOLUME DAYS (last 30): ${lowVolDays.join(' | ')}
-
-TODAY SESSION BREAKDOWN:
-  Open 1H (8:30-9:30 CT): ${openPct?fmt(openPct,1)+'% of daily volume':'N/A'}
-  Close 1H (2:00-3:00 CT): ${closePct?fmt(closePct,1)+'% of daily volume':'N/A'}
-  Peak volume bar: ${peakTime||'N/A'}${peakVol?' — '+fmtK(peakVol)+' shares':''}
-
-HIGH VOLUME NODE PRICES (price levels with most volume concentration):
-${hvns.length ? hvns.join('\n') : 'No HVN data available'}`;
-
-    const reply = await callAI(
-      [{ role: 'user', content: `Give a thorough volume analysis in 4-5 sentences based on this data. Comment on: is todays volume above or below average and what that suggests, the volume trend (expanding/contracting), any notable concentration at specific price levels (HVNs), and what the open/close session breakdown tells us about conviction. Be specific with numbers.\n\n${context}` }],
-      'You are a volume analysis expert. Focus on what volume tells us about conviction, participation, and likely follow-through. Use the actual numbers. Explain what high or low volume at specific price levels means for those levels as support or resistance.',
-      450
-    );
-    el.innerHTML = `<div style="font-size:13px;line-height:1.7;color:var(--text2);">${reply.replace(/\n/g,'<br>')}</div>`;
-    aiCacheWrite('volume', el);
-  } catch(e) {
-    el.innerHTML = `<div class="no-data">Unavailable — ${e.message}</div>`;
-  } finally { window._aiRun_volume = false; }
-}
-
-// Risk assessment
-async function generateRiskAssessment(md, sd, forceRefresh) {
-  const el = document.getElementById('aiRiskAssessment');
-  if (!el) return;
-  if (aiServe('risk', el, forceRefresh)) return;
-  if (window._aiRun_risk) return;
-  window._aiRun_risk = true;
-  try {
-    const context = buildContext(md, sd);
-    const reply = await callAI(
-      [{ role: 'user', content: 'Top 2 risks to bulls and top 2 risks to bears today. Use price structure vs OHLC/WEM, volume conviction, breadth (A/D, up/down vol, % above MAs), volatility regime, GEX, and macro. Format: BULL RISKS: [1] / [2] — BEAR RISKS: [1] / [2]. One sentence conclusion on which side faces more risk. Use actual numbers.' }],
-      `You are a risk manager. Full data including breadth (A/D ratio, up/down volume, % stocks above 50/200-day MA), GEX regime, max pain (correctly labeled by expiry type), OHLC structure, WEM range, and macro available.\n\n${context}`,
-      350
-    );
-    const parts = reply.split(/BEAR RISKS:/i);
-    if(parts.length === 2) {
-      const bullPart = parts[0].replace(/BULL RISKS:/i,'').trim();
-      const bearRest = parts[1].split('—');
-      const bearPart = bearRest[0].trim();
-      const conclusion = bearRest.slice(1).join('—').trim();
-      el.innerHTML = `
-        <div style="margin-bottom:8px;padding:8px;background:#00ff8811;border-left:3px solid #00ff88;border-radius:0 3px 3px 0;">
-          <div style="font-family:'Orbitron',monospace;font-size:8px;color:#00ff88;margin-bottom:4px;">BULL RISKS</div>
-          <div style="font-size:12px;color:var(--text2);line-height:1.5;">${bullPart}</div>
-        </div>
-        <div style="margin-bottom:8px;padding:8px;background:#ff335511;border-left:3px solid #ff3355;border-radius:0 3px 3px 0;">
-          <div style="font-family:'Orbitron',monospace;font-size:8px;color:#ff3355;margin-bottom:4px;">BEAR RISKS</div>
-          <div style="font-size:12px;color:var(--text2);line-height:1.5;">${bearPart}</div>
-        </div>
-        ${conclusion?`<div style="font-size:12px;color:var(--text3);font-style:italic;padding-top:4px;">${conclusion}</div>`:''}`;
-    } else {
-      el.innerHTML = `<div style="font-size:13px;line-height:1.7;color:var(--text2);">${reply.replace(/\n/g,'<br>')}</div>`;
-    }
-    aiCacheWrite('risk', el);
-  } catch(e) {
-    el.innerHTML = `<div class="no-data">Unavailable — ${e.message}</div>`;
-  } finally { window._aiRun_risk = false; }
-}
-
-// Event impact
-async function generateEventImpact(md, sd) {
-  const el = document.getElementById('aiEventImpact');
-  if (!el) return;
-  try {
-    const today = new Date(); today.setHours(0,0,0,0);
-    const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date());
-    const upcomingOf = k => ((typeof RELEASE_DATA !== 'undefined' && RELEASE_DATA?.upcoming?.[k]) || []).filter(d => d >= todayStr);
-    const earnings = (typeof EARNINGS_DATA !== 'undefined' ? payloadRows(EARNINGS_DATA) : []).filter(r => r.date >= todayStr);
-    const events = [
-      { name: 'CPI', dates: upcomingOf('cpi') },
-      { name: 'NFP', dates: upcomingOf('nfp') },
-      { name: 'FOMC', dates: upcomingOf('fomc') },
-      ...earnings.map(r => ({ name: `${r.symbol} ER${r.estimated ? ' (estimated date)' : ''}`, dates: [r.date] })),
-    ];
-    const upcoming = events.flatMap(e => e.dates.map(d => ({
-      name: e.name,
-      date: d,
-      days: Math.ceil((new Date(d+'T12:00:00') - today) / 86400000)
-    }))).filter(e => e.days >= 0 && e.days <= 30).sort((a,b) => a.days - b.days).slice(0,5);
-
-    if(!upcoming.length) {
-      el.innerHTML = '<div class="no-data">No major events in next 30 days</div>';
-      return;
-    }
-
-    const wem = activeWem(md.weekly_em);
-    const eventStr = upcoming.map(e=>`${e.name} in ${e.days} days (${e.date})`).join(', ');
-    const vix = md.quotes?.['^VIX']?.price||0;
-    const pcr = md.options_summary?.pc_ratio_vol||0;
-    const gex = md.gex||{};
-    const reply = await callAI(
-      [{ role: 'user', content: `Upcoming events: ${eventStr}. WEM: $${wemBand(wem)?.lo?.toFixed(2)||'?'}-$${wemBand(wem)?.hi?.toFixed(2)||'?'} (±$${(wemBand(wem)?.half||0).toFixed(2)}). VIX: ${vix.toFixed(1)}. PCR: ${fmt(pcr,3)}. ATM IV: ${fmt((wem?.atm_iv||0)*100,2)}%. GEX: ${gex.regime||'N/A'} (flip $${gex.flip_point||'N/A'}). In 2-3 sentences: which event poses the most structural risk, what the current positioning data suggests about market expectations, and whether IV is pricing the risk adequately.` }],
-      'You are a volatility trader. Assess event risk using WEM range, VIX term structure, PCR, GEX regime, and IV vs historical realized vol. Be specific with numbers.',
-      300
-    );
-    el.innerHTML = `
-      <div style="margin-bottom:10px;">
-        ${upcoming.map(e=>`<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--border);">
-          <span style="font-size:12px;color:var(--text2);">${e.name}</span>
-          <span style="font-family:'Share Tech Mono',monospace;font-size:12px;color:${e.days<=3?'#ff3355':e.days<=7?'#ff8800':'#00ccff'};">${e.days}d · ${e.date.slice(5)}</span>
-        </div>`).join('')}
-      </div>
-      <div style="font-size:12px;line-height:1.6;color:var(--text2);border-top:1px solid var(--border);padding-top:8px;">${reply.replace(/\n/g,'<br>')}</div>`;
-  } catch(e) {
-    el.innerHTML = `<div class="no-data">Unavailable — ${e.message}</div>`;
   }
 }
 
@@ -3923,7 +3307,6 @@ async function refreshLiveData() {
       if (active('volatility')) renderVolatility(merged);
       if (active('breadth')) renderBreadth(merged, _sd);
       if (active('sentiment')) renderSentiment(merged);
-      runPatternAlerts(merged, _sd);
       if (active('gex')) renderGEX(merged);
       
       _lastLiveSuccess = new Date();
@@ -4021,15 +3404,6 @@ async function loadData(){
     safeRender(renderVolume, sd, md);
     safeRender(renderGEX, md);
     await renderKeyEvents();
-    // AI features
-    runPatternAlerts(md,sd);
-    generateSummary(md,sd);
-    generateTradeIdeas(md,sd);
-    generateLevelAnalysis(md,sd);
-    generateVolumeAnalysis(md,sd);
-    generateRiskAssessment(md,sd);
-    generateEventImpact(md,sd);
-    
     // Load AAII and COT async
     loadAAII();
     loadCOT();
@@ -4056,16 +3430,6 @@ async function loadData(){
       }
     }, 300000); // every 5 minutes
 
-    setInterval(() => {
-      if (_md && _sd && document.visibilityState === 'visible') {
-        generateSummary(_md, _sd);
-        generateTradeIdeas(_md, _sd);
-        generateLevelAnalysis(_md, _sd);
-        generateVolumeAnalysis(_md, _sd);
-        generateRiskAssessment(_md, _sd);
-        runPatternAlerts(_md, _sd);
-      }
-    }, 1800000);
     
   }catch(e){console.error('Load error:',e);}
 }
@@ -4752,100 +4116,6 @@ async function renderMacro() {
   }
 }
 
-async function generateMacroAI(data, force) {
-  const el = document.getElementById('macroAIText');
-  if (!el) return;
-  if (aiServe('macro', el, force)) return;
-  if (window._aiRun_macro) return;
-  window._aiRun_macro = true;
-
-  const S = data.series || {};
-  const regime = data.regime || {};
-
-  // Build a rich data summary for the AI
-  const fmt1 = v => v == null ? 'N/A' : Number(v).toFixed(1);
-  const fmt2 = v => v == null ? 'N/A' : Number(v).toFixed(2);
-  const trend = id => S[id]?.trend || 'unknown';
-  const val = id => S[id] ? fredValue(S[id].latest, S[id].units, id) : 'N/A';
-  const yoy = id => S[id]?.change_yoy_pct;
-
-  const dataContext = `
-MACRO REGIME: ${regime.regime} (score: ${regime.score}/100)
-Signal breakdown: ${(regime.signals||[]).map(s => `${s.label}: ${s.val}`).join(', ')}
-
-INFLATION:
-- Core PCE (Fed target): index ${val('PCEPILFE')} | YoY: ${fmt1(yoy('PCEPILFE'))}% | Trend: ${trend('PCEPILFE')}
-- Core CPI: index ${val('CPILFESL')} | YoY: ${fmt1(yoy('CPILFESL'))}% | Trend: ${trend('CPILFESL')}
-- 10Y Breakeven Inflation (market expectation): ${val('T10YIE')}
-
-EMPLOYMENT:
-- Unemployment Rate: ${val('UNRATE')} | Trend: ${trend('UNRATE')}
-- Initial Jobless Claims: ${val('ICSA')} per week | Trend: ${trend('ICSA')}
-- Job Openings (JOLTS): ${val('JTSJOL')} | Trend: ${trend('JTSJOL')}
-- U-6 Underemployment: ${val('U6RATE')}
-
-GROWTH:
-- Real GDP Growth: ${val('A191RL1Q225SBEA')} annualized | Trend: ${trend('A191RL1Q225SBEA')}
-- Industrial Production trend: ${trend('INDPRO')}
-
-MONETARY POLICY:
-- Fed Funds Rate: ${val('FEDFUNDS')}
-- Fed Balance Sheet: ${val('WALCL')} | Trend: ${trend('WALCL')}
-- M2 Money Supply trend: ${trend('M2SL')}
-- Reverse Repo (RRP): ${val('RRPONTSYD')} | Trend: ${trend('RRPONTSYD')}
-
-RATES & CREDIT:
-- Yield Curve (10Y-2Y): ${val('T10Y2Y')} | Trend: ${trend('T10Y2Y')}
-- 10Y Treasury: ${fmt2(val('DGS10'))}%
-- High Yield Credit Spread: ${fmt2(val('BAMLH0A0HYM2'))}% | Trend: ${trend('BAMLH0A0HYM2')}
-
-CONSUMER:
-- Michigan Consumer Sentiment: ${fmt1(val('UMCSENT'))} | Trend: ${trend('UMCSENT')}
-- Personal Savings Rate: ${fmt1(val('PSAVERT'))}%`;
-
-  const systemPrompt = `You are a world-class macroeconomic analyst writing for a sophisticated trading dashboard. Your audience ranges from professional traders to curious retail investors. Your job is to take the economic data provided and write a clear, intelligent, and compelling narrative about the current macroeconomic environment and what it means for markets.
-
-STYLE GUIDELINES:
-- Write in flowing prose, not bullet points or headers
-- 4-6 paragraphs, each focused on a distinct theme
-- Start with the big picture regime and what defines it right now
-- Weave the data points naturally into the narrative — do NOT just list numbers. Use numbers only when they add real meaning
-- Connect the dots between different indicators — how inflation affects Fed policy, which affects rates, which affects stocks
-- Reference historical parallels where genuinely relevant
-- End with what to watch going forward — the key risks and the scenarios that could change the picture
-- Be intellectually honest — acknowledge uncertainty and conflicting signals
-- Write as if explaining to a smart friend who understands markets but is not an economist
-- Do not use phrases like "it is worth noting" or "it is important to remember" — just say it directly
-- Tone: confident, analytical, clear, slightly conversational but never dumbed down`;
-
-  const userMsg = `Here is the current macroeconomic data:
-${dataContext}
-
-Write your macro analysis. Be thorough and tell the complete story of where we are in the economic cycle, what is driving markets, and what risks and opportunities lie ahead. Aim for 5-6 substantive paragraphs.`;
-
-  try {
-    const reply = await callAI([{ role: 'user', content: userMsg }], systemPrompt, 1200);
-    if (el) {
-      // Format paragraphs with proper spacing
-      const paras = reply.split('\n\n').filter(p => p.trim());
-
-
-      el.innerHTML = paras.map(p =>
-        `<p style="margin:0 0 14px;line-height:1.9;">${p.trim()}</p>`
-      ).join('');
-    }
-    aiCacheWrite('macro', el);
-  } catch(e) {
-    if (el) el.innerHTML = `<span style="color:var(--text3);font-style:italic;">AI analysis unavailable: ${e.message}</span>`;
-  } finally { window._aiRun_macro = false; }
-}
-
-async function refreshMacroAI() {
-  const el = document.getElementById('macroAIText');
-  if (el) el.innerHTML = '<span style="color:var(--text3);font-style:italic;">Regenerating analysis...</span>';
-  if (_macroData) await generateMacroAI(_macroData, true);
-}
-
 function _renderMacroHTML(data) {
   const el = document.getElementById('macroContent');
   if (!el || !data) return;
@@ -4952,9 +4222,6 @@ function _renderMacroHTML(data) {
     </div>`
   ).join('');
 
-  // Trigger AI analysis after data loads
-  setTimeout(() => generateMacroAI(data), 100);
-
   el.innerHTML = `<div style="padding:14px 16px;max-width:1400px;margin:0 auto;">
 
     <!-- WELCOME PANEL -->
@@ -5057,20 +4324,6 @@ function _renderMacroHTML(data) {
       <div style="border-top:1px solid var(--border);padding-top:10px;">
         <div style="font-family:'Orbitron',monospace;font-size:8px;letter-spacing:1px;color:var(--text3);margin-bottom:8px;">SIGNAL BREAKDOWN</div>
         ${signalsHTML}
-      </div>
-    </div>
-
-    <!-- AI MACRO OVERVIEW -->
-    <div class="panel" id="macroAIOverview" style="margin-bottom:16px;border-left:4px solid #8855ff;">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-        <div>
-          <div style="font-family:'Orbitron',monospace;font-size:9px;letter-spacing:2px;color:#8855ff;">⬡ AI MACRO ANALYSIS</div>
-          <div style="font-size:10px;color:var(--text3);margin-top:2px;">Generated from live FRED data · Powered by Grok</div>
-        </div>
-        <button onclick="refreshMacroAI()" style="background:rgba(136,85,255,0.1);border:1px solid rgba(136,85,255,0.3);color:#8855ff;padding:5px 12px;border-radius:3px;cursor:pointer;font-family:'Orbitron',monospace;font-size:8px;letter-spacing:1px;">↻ REFRESH</button>
-      </div>
-      <div id="macroAIText" style="font-size:13px;color:var(--text2);line-height:1.9;">
-        <span style="color:var(--text3);font-style:italic;">Generating analysis...</span>
       </div>
     </div>
 
@@ -5455,8 +4708,6 @@ function _renderTransitionHTML(data) {
     </div>`;
   }).join('');
 
-  setTimeout(() => generateTransitionAI(data), 200);
-
   el.innerHTML = `<div style="padding:14px 16px;max-width:1400px;margin:0 auto;">
 
     <!-- PHASE HEADER -->
@@ -5486,20 +4737,6 @@ function _renderTransitionHTML(data) {
       <div style="border-top:1px solid var(--border);padding-top:10px;">
         <div style="font-family:'Orbitron',monospace;font-size:8px;letter-spacing:1px;color:var(--text3);margin-bottom:6px;">SCORE COMPONENTS</div>
         ${factorsHTML}
-      </div>
-    </div>
-
-    <!-- AI NARRATIVE -->
-    <div class="panel" id="transitionAIPanel" style="margin-bottom:16px;border-left:4px solid #8855ff;">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-        <div>
-          <div style="font-family:'Orbitron',monospace;font-size:9px;letter-spacing:2px;color:#8855ff;">⬡ AI TRANSITION ANALYSIS</div>
-          <div style="font-size:10px;color:var(--text3);margin-top:2px;">Generated from live transition indicators · Updated on load</div>
-        </div>
-        <button onclick="refreshTransitionAI()" style="background:rgba(136,85,255,0.1);border:1px solid rgba(136,85,255,0.3);color:#8855ff;padding:5px 12px;border-radius:3px;cursor:pointer;font-family:'Orbitron',monospace;font-size:8px;letter-spacing:1px;">↻ REFRESH</button>
-      </div>
-      <div id="transitionAIText" style="font-size:13px;color:var(--text2);line-height:1.9;">
-        <span style="color:var(--text3);font-style:italic;">Generating analysis...</span>
       </div>
     </div>
 
@@ -5628,66 +4865,6 @@ function _renderTransitionHTML(data) {
       Productivity & labor data: BLS via FRED · Debt projections: model outputs only · AI capex: company filings + GS/RBC/MS research · Updated ${data.updated ? new Date(data.updated).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) : 'recently'}
     </div>
   </div>`;
-}
-
-async function generateTransitionAI(data, force) {
-  const el = document.getElementById('transitionAIText');
-  if (!el) return;
-  if (aiServe('transition', el, force)) return;
-  if (window._aiRun_transition) return;
-  window._aiRun_transition = true;
-
-  const score = data.bridge_score ?? null;
-  const prod = data.productivity_signal || {};
-  const ulc = data.ulc_signal || {};
-  const disp = data.displacement_signal || {};
-
-  const context = `
-BRIDGE PHASE: Score ${score}/100
-Current phase: ${score == null ? 'unknown' : score >= 80 ? 'Pre-Pop' : score >= 60 ? 'Late Bridge' : score >= 30 ? 'Mid Bridge' : 'Early Bridge'}
-
-AI INFRASTRUCTURE CAPEX:
-- 2024 actual: $285B (1.05% of GDP)
-- 2025 estimate: $427B (1.52% of GDP)
-- Analyst estimates have undershot actual by 30%+ for 2 consecutive years
-- Railway peak was 6% of GDP — we are still early in the buildout
-
-PRODUCTIVITY SIGNAL:
-- Recent nonfarm productivity growth: ${prod.recent_avg}% (long-run avg 2.2%)
-- Above long-run average by: ${prod.vs_longrun}pp
-- Solow Paradox resolved: ${prod.solow_resolved ? 'YES — acceleration visible' : 'NOT YET — transformation not yet in data'}
-
-UNIT LABOR COSTS: ${ulc.trend} — ${ulc.trend === 'falling' ? 'AI leverage appearing in output' : 'Human economy still dominant'}
-
-INFORMATION SECTOR EMPLOYMENT: ${(disp.current/1000)?.toFixed(1)}M workers, ${disp.yoy_pct?.toFixed(1)}% YoY, ${disp.pct_below_peak?.toFixed(1)}% below peak`;
-
-  const system = `You are the most sophisticated macroeconomic analyst alive, deeply fluent in the Transitional Inflation Hypothesis — the idea that what appears to be a bubble may actually be a purposive bridge between two fundamentally different economic regimes. You understand that standard cyclical terminology (soft landing, hard landing, stagflation) does not apply here. We are not oscillating around a mean — we are transitioning between regimes.
-
-The five possible outcomes are: ARRIVAL (transformation completes, bridge holds, pop is clean), BRIDGE COLLAPSE (financing breaks before completion — the 1929 scenario), FALSE DAWN (partial transformation, not enough to justify debt carried), DARK ARRIVAL (transformation succeeds but distributional failure fractures society), INFINITE BRIDGE (perpetual anticipation, transformation always almost here).
-
-Write for an intelligent audience that understands markets but may not be economists. Be direct, insightful, intellectually honest about uncertainty. Write in flowing prose — no bullet points. 4-5 substantial paragraphs. Connect the data to the theory. Tell the story of where we are in the transition, what the signals are saying, and what the most important things to watch are. This is not financial advice — this is the most honest possible reading of a civilizational inflection point.`;
-
-  try {
-    const reply = await callAI([{ role: 'user', content: `Here is the current transition data:
-${context}
-
-Write your analysis of where we are in the civilizational transition. Be thorough, honest, and brilliant.` }], system, 1400);
-    if (el) {
-      const paras = reply.split('\n\n').filter(p => p.trim());
-
-
-      el.innerHTML = paras.map(p => `<p style="margin:0 0 14px;line-height:1.9;">${p.trim()}</p>`).join('');
-    }
-    aiCacheWrite('transition', el);
-  } catch(e) {
-    if (el) el.innerHTML = `<span style="color:var(--text3);font-style:italic;">AI analysis unavailable: ${e.message}</span>`;
-  } finally { window._aiRun_transition = false; }
-}
-
-async function refreshTransitionAI() {
-  const el = document.getElementById('transitionAIText');
-  if (el) el.innerHTML = '<span style="color:var(--text3);font-style:italic;">Regenerating...</span>';
-  if (_transitionData) await generateTransitionAI(_transitionData, true);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -6001,20 +5178,6 @@ function _renderSovereignHTML(data) {
       ${dataCard('GOLD (FUTURES, GC=F)', lq['GC=F']?.price ? '$' + lq['GC=F'].price.toLocaleString('en-US',{maximumFractionDigits:0}) : '—', '', lq['GC=F']?.change, '$ vs prev', null, '#ffcc00', 'Front-month COMEX gold from the quote tape; FRED withdrew its London fix series.')}
     </div>
 
-    <!-- AI Analysis button -->
-    <div class="panel" style="border-left:4px solid #ffcc00;margin-bottom:16px;">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-        <div>
-          <div style="font-family:'Orbitron',monospace;font-size:9px;letter-spacing:2px;color:#ffcc00;">⬡ AI SOVEREIGN ANALYSIS</div>
-          <div style="font-size:10px;color:var(--text3);margin-top:2px;">Grok synthesizes the current geopolitical financial situation</div>
-        </div>
-        <button onclick="generateSovereignAI()" style="background:rgba(255,204,0,0.1);border:1px solid rgba(255,204,0,0.4);color:#ffcc00;padding:6px 14px;border-radius:3px;cursor:pointer;font-family:'Orbitron',monospace;font-size:8px;letter-spacing:1px;">⬡ GENERATE ANALYSIS</button>
-      </div>
-      <div id="sovereignAIText" style="font-size:13px;color:var(--text2);line-height:1.9;">
-        <span style="color:var(--text3);font-style:italic;">Click Generate Analysis to get a current AI synthesis of the sovereign chess board.</span>
-      </div>
-    </div>
-
     <div style="font-family:'Share Tech Mono',monospace;font-size:10px;color:var(--text3);text-align:right;padding:8px 0;">
       Data: FRED (US Treasury TIC, BOJ, OECD) · Latest observation ${data.as_of ? new Date(data.as_of+'T12:00:00').toLocaleDateString('en-US', {month:'long',day:'numeric',year:'numeric'}) : '—'} · ${data.seriesCount || Object.keys(S).length} of 56 series loaded <button onclick="renderSovereign(true)" style="margin-left:12px;background:rgba(255,204,0,0.08);border:1px solid rgba(255,204,0,0.25);color:#ffcc00;padding:3px 10px;border-radius:3px;cursor:pointer;font-family:Orbitron,monospace;font-size:8px;letter-spacing:1px;">↻ REFRESH DATA</button>
     </div>
@@ -6024,50 +5187,6 @@ function _renderSovereignHTML(data) {
       '<div style="font-family:Orbitron,monospace;font-size:10px;margin-bottom:8px;">RENDER ERROR</div>' +
       '<div style="font-size:12px;">' + sovereignErr.message + '</div></div>';
     console.error('Sovereign render error:', sovereignErr);
-  }
-
-  // Auto-generate AI analysis
-  setTimeout(generateSovereignAI, 500);
-}
-
-async function generateSovereignAI() {
-  const el = document.getElementById('sovereignAIText');
-  if (!el) return;
-  el.innerHTML = '<span style="color:var(--text3);font-style:italic;">Generating analysis...</span>';
-
-  const S = _sovereignData?.series || {};
-  const lq = window._macroMD?.quotes || {};
-  const btc = lq['BTC-USD'];
-  const jpyusd = S.DEXJPUS;
-  const dxy = S.DTWEXBGS;
-  const jpn10y = S.IRLTLT01JPM156N;
-
-  const context = `Current Sovereign Chess data:
-- Japan US Treasury holdings: ${(typeof TIC_HOLDINGS!=='undefined' && TIC_HOLDINGS.series.japan.length) ? '$'+(TIC_HOLDINGS.series.japan.slice(-1)[0].v/1000).toFixed(2)+'T as of '+TIC_HOLDINGS.latest : 'N/A'}
-- China US Treasury holdings: ${(typeof TIC_HOLDINGS!=='undefined' && TIC_HOLDINGS.series.china.length) ? '$'+(TIC_HOLDINGS.series.china.slice(-1)[0].v/1000).toFixed(2)+'T as of '+TIC_HOLDINGS.latest : 'N/A'}
-- USD/JPY: ${jpyusd?.latest?.toFixed(2) || 'N/A'} (trend: ${jpyusd?.trend || 'N/A'})
-- Japan 10Y yield: ${jpn10y?.latest?.toFixed(2) || 'N/A'}% (trend: ${jpn10y?.trend || 'N/A'})
-- Trade-weighted dollar: ${dxy?.latest?.toFixed(1) || 'N/A'} (trend: ${dxy?.trend || 'N/A'})
-- Bitcoin: $${btc?.price ? btc.price.toLocaleString('en-US', {maximumFractionDigits:0}) : 'N/A'} (${btc?.pct_change ? (btc.pct_change > 0 ? '+' : '') + btc.pct_change.toFixed(2) + '%' : 'N/A'} today)`;
-
-  try {
-    const resp = await fetch('/ai', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        system: `You are a geopolitical financial strategist with deep expertise in sovereign debt markets, currency wars, and the strategic use of financial systems as instruments of national power. You understand the long game being played between the US, Japan, and China over Treasury markets and reserve currency dominance. You also understand the crypto endgame thesis — that the US will ultimately use and then replace Bitcoin with a government-backed digital dollar. Write in clear, direct, analytical prose. 3-4 paragraphs. Be specific about what the current data signals. Connect dots that mainstream analysts miss.`,
-        messages: [{ role: 'user', content: `Here is the current sovereign financial data:\n\n${context}\n\nAnalyze the current state of the sovereign chess board. What are the data telling us about the Japan-US alliance, the China displacement from Treasuries, dollar dynamics, and where we are in the crypto endgame? What should a sophisticated investor be watching right now?` }],
-        max_tokens: 1200
-      })
-    });
-    const data = await resp.json();
-    if (data.error) throw new Error(data.error);
-    const text = data.content || '';
-    if (el) {
-      el.innerHTML = text.split('\n\n').filter(p => p.trim()).map(p => `<p style="margin-bottom:14px;">${p.trim()}</p>`).join('');
-    }
-  } catch(e) {
-    if (el) el.innerHTML = `<span style="color:var(--text3);">Analysis unavailable: ${e.message}</span>`;
   }
 }
 

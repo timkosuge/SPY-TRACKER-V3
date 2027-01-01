@@ -334,59 +334,6 @@ function adminSave(){
 
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeAdmin();});
 
-// ── Admin AI Generate ────────────────────────────────────────────────────────
-async function adminAIGenerate() {
-  const btn = document.getElementById('aiGenBtn');
-  const status = document.getElementById('aiGenStatus');
-  if(!btn || !status) return;
-  btn.disabled = true;
-  btn.textContent = '⬡ GENERATING...';
-  status.textContent = 'Asking AI to assess each constraint...';
-
-  const constraintNames = STATE.constraints.map(c => c.name).join(', ');
-  const prompt = 'You are assessing the current state of the AI/tech buildout constraints as of today. For each of the following constraints, provide:\n1. A score from 0-100 (0 = completely unresolved/critical, 100 = fully resolved)\n2. A status: critical, constrained, easing, or resolving\n3. 3-5 current metrics with values and direction (up/dn/warn/neutral)\n\nConstraints to assess: ' + constraintNames + '\n\nRespond ONLY with a JSON array in this exact format, no other text:\n[\n  {\n    "name": "POWER & GRID",\n    "score": 22,\n    "status": "critical",\n    "metrics": [\n      {"key": "Grid queue backlog", "val": "~2,600 GW", "cls": "dn"},\n      {"key": "DC power demand YoY", "val": "+26%", "cls": "warn"}\n    ]\n  }\n]\nUse current real-world data. Be specific with numbers.';
-
-  try {
-    const resp = await fetch('/ai', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        system: 'You are a technology sector analyst with deep knowledge of AI infrastructure, semiconductors, energy, and materials supply chains. Return only valid JSON arrays, no markdown, no preamble.',
-        prompt: prompt
-      })
-    });
-    if (!resp.ok) throw new Error('AI request failed: ' + resp.status);
-    const data = await resp.json();
-    const text = data.text || data.content || '';
-    const clean = text.replace(/```json|```/g, '').trim();
-    const parsed = JSON.parse(clean);
-    if (!Array.isArray(parsed)) throw new Error('Expected array');
-    // Merge AI scores into STATE, preserving IDs
-    parsed.forEach(ai => {
-      const idx = STATE.constraints.findIndex(c => c.name === ai.name);
-      if (idx >= 0) {
-        STATE.constraints[idx].score = Math.max(0, Math.min(100, ai.score || 0));
-        STATE.constraints[idx].status = ai.status || STATE.constraints[idx].status;
-        if (Array.isArray(ai.metrics) && ai.metrics.length) {
-          STATE.constraints[idx].metrics = ai.metrics.map(m => ({
-            key: m.key || '', val: m.val || '', cls: m.cls || ''
-          }));
-        }
-      }
-    });
-    saveState(STATE);
-    buildAdminForms();
-    status.textContent = '✓ AI scores applied — review and save.';
-    status.style.color = 'var(--green)';
-  } catch(e) {
-    status.textContent = '✗ Error: ' + e.message;
-    status.style.color = 'var(--red)';
-  } finally {
-    btn.disabled = false;
-    btn.textContent = '⬡ AI GENERATE SCORES';
-  }
-}
-
 // ── Price long-press (on topbar SPY price display) ───────────────────────────
 let _priceLongPressTimer = null;
 function _priceLongPressStart() {

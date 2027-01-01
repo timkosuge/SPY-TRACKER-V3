@@ -128,3 +128,8 @@ function periodLabel(d, freq) {
   if (/month/i.test(freq || '') || s.length < 10) return `${MONTH_NAMES[m - 1]} ${s.slice(0, 4)}`;
   return `${MONTH_NAMES[m - 1]} ${+s.slice(8, 10)}, ${s.slice(0, 4)}`;
 }
+function eventDayStats(rows) {
+  const avg = v => v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+  const of = k => { const v = rows.map(r => r[k]).filter(x => x != null); return { n: v.length, avg: avg(v), up: v.length ? v.filter(x => x > 0).length / v.length * 100 : null }; };
+  return { n: rows.length, openToClose: of('oc_ret'), closeToClose: of('day_ret'), gap: of('gap'), before: of('before_ret'), after: of('after_ret'), range: of('range').avg };
+}

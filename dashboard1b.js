@@ -1841,9 +1841,6 @@ function renderExpiryBehavior(md) {
 
 
 // ─── HUB EVENT INSIGHT ───────────────────────────────────────────────────────
-// Picks the most relevant upcoming event and renders a data-driven paragraph.
-// Uses RELEASE_DATA already loaded on the page.
-// Rotates through events automatically — stays accurate without manual updates.
 
 function renderHubEventInsight() {
   const el = $('hubEventInsightContent');
@@ -1862,8 +1859,7 @@ function renderHubEventInsight() {
   }
 
 
-  // Sort by date, filter to future only (strictly future - not today or past)
-  const future = events.filter(e => e.date > today).sort((a,b) => a.date.localeCompare(b.date));
+  const future = events.filter(e => e.date >= today).sort((a,b) => a.date.localeCompare(b.date));
 
   if(!future.length) {
     el.innerHTML = '<span style="color:var(--text3);">No upcoming events in dataset.</span>';
@@ -1871,37 +1867,34 @@ function renderHubEventInsight() {
   }
 
   const next = future[0];
-  const daysAway = Math.ceil((new Date(next.date+'T12:00:00') - new Date()) / (1000*60*60*24));
+  const daysUntil = d => Math.round((new Date(d+'T12:00:00Z') - new Date(today+'T12:00:00Z')) / 864e5);
+  const daysAway = daysUntil(next.date);
 
-  // Show loading state while AI generates
   const typeColors = {cpi:'#ff8800', nfp:'#00ccff', fomc:'#8855ff'};
   const typeLabels = {cpi:'CPI', nfp:'NFP', fomc:'FOMC'};
   const color = typeColors[next.type] || 'var(--cyan)';
   const label = typeLabels[next.type] || next.type.toUpperCase();
 
-  el.innerHTML = `
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
-      <span style="font-family:'Orbitron',monospace;font-size:10px;color:${color};padding:3px 8px;background:${color}22;border:1px solid ${color}44;border-radius:3px;">${label}</span>
-      <span style="color:var(--text3);font-size:11px;">${next.date} · ${daysAway} day${daysAway===1?'':'s'} away</span>
+  const past = (typeof RELEASE_DATA !== 'undefined' && RELEASE_DATA[next.type]) || [];
+  const E = eventDayStats(past), lastYear = eventDayStats(past.slice(-12));
+  const signed = v => (v>=0?'+':'')+v.toFixed(2)+'%';
+  const tone = v => v>=0?'var(--green)':'var(--red)';
+  const tile = (name, value, sub, clr) => `<div style="background:var(--bg3);border-radius:3px;padding:8px;">
+      <div style="font-family:'Orbitron',monospace;font-size:8px;color:var(--text3);">${name}</div>
+      <div style="font-family:'Share Tech Mono',monospace;font-size:19px;color:${clr||'var(--text)'};margin:2px 0;">${value}</div>
+      <div style="font-size:10px;color:var(--text3);line-height:1.4;">${sub}</div></div>`;
+  const statsHtml = past.length ? `
+    <div style="font-size:11px;color:var(--text3);margin-bottom:6px;">SPY on the last ${past.length} ${label} days, since ${past[0].date.slice(0,4)}</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px;">
+      ${tile('OPEN TO CLOSE', `Up ${Math.round(E.openToClose.up)}%`, `of the time, average ${signed(E.openToClose.avg)}`, E.openToClose.up>=50?'var(--green)':'var(--red)')}
+      ${tile('OPENING GAP', signed(E.gap.avg), `average, gapped up ${Math.round(E.gap.up)}% of the time`, tone(E.gap.avg))}
+      ${tile('HIGH TO LOW', `$${lastYear.range.toFixed(2)}`, `average of the last ${lastYear.n}`, 'var(--cyan)')}
+      ${tile('5 DAYS BEFORE', `Up ${Math.round(E.before.up)}%`, `of the time, average ${signed(E.before.avg)}`, E.before.up>=50?'var(--green)':'var(--red)')}
+      ${tile('5 DAYS AFTER', `Up ${Math.round(E.after.up)}%`, `of the time, average ${signed(E.after.avg)}`, E.after.up>=50?'var(--green)':'var(--red)')}
+      ${tile('MOVED OVER 1%', `${Math.round(past.filter(d=>Math.abs(d.day_ret)>1).length/past.length*100)}%`, 'of the time, close to close')}
     </div>
-    <div style="color:var(--text3);font-size:12px;font-style:italic;">Generating insight...</div>`;
-
-  // Build stats context from RELEASE_DATA
-  let statsContext = '';
-  if(typeof RELEASE_DATA !== 'undefined') {
-    const rd = RELEASE_DATA[next.type] || [];
-    if(rd.length) {
-      const last5 = rd.slice(-5);
-      const avgRange = (rd.reduce((a,d)=>a+d.range,0)/rd.length).toFixed(2);
-      const pctUp = (rd.filter(d=>d.day_ret>0).length/rd.length*100).toFixed(0);
-      const last5up = last5.filter(d=>d.day_ret>0).length;
-      const avgBefore = (rd.reduce((a,d)=>a+(d.before_ret||0),0)/rd.length).toFixed(2);
-      const avgAfter  = (rd.reduce((a,d)=>a+(d.after_ret||0),0)/rd.length).toFixed(2);
-      const bigMoves  = (rd.filter(d=>Math.abs(d.day_ret)>1).length/rd.length*100).toFixed(0);
-      const last5Dates = last5.map(d=>`${d.date}: ${d.day_ret>=0?'+':''}${d.day_ret.toFixed(2)}% (range $${d.range.toFixed(2)})`).join(', ');
-      statsContext = `Historical SPY stats for ${label} (${rd.length} events since 2020): avg day range $${avgRange}, closed up ${pctUp}% of the time, avg 5-day pre-event return ${avgBefore}%, avg 5-day post-event return ${avgAfter}%, ${bigMoves}% of events produced >1% SPY move. Last 5: ${last5Dates}. Last 5: ${last5up}/5 up.`;
-    }
-  }
+    <div style="font-family:'Orbitron',monospace;font-size:8px;color:var(--text3);margin:10px 0 4px;">LAST 5 ${label} DAYS, CLOSE TO CLOSE</div>
+    <div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;">${past.slice(-5).map(d => `<div style="text-align:center;background:var(--bg3);border-radius:3px;padding:5px 2px;"><div style="font-size:10px;color:var(--text3);">${new Date(d.date+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'})}</div><div style="font-family:'Share Tech Mono',monospace;font-size:13px;color:${tone(d.day_ret)};">${signed(d.day_ret)}</div></div>`).join('')}</div>` : '<div style="color:var(--text3);">No history stored for this event yet.</div>';
 
   // Queue of next events after this one
   const queue = future.slice(1, 4);
@@ -1909,50 +1902,25 @@ function renderHubEventInsight() {
     <div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
       <span style="font-family:'Orbitron',monospace;font-size:8px;color:var(--text3);">ALSO AHEAD:</span>
       ${queue.map(e => {
-        const d = Math.ceil((new Date(e.date+'T12:00:00') - new Date()) / (1000*60*60*24));
+        const d = daysUntil(e.date);
         const c = typeColors[e.type] || 'var(--cyan)';
         const l = typeLabels[e.type] || e.type.toUpperCase();
         return `<div style="display:flex;align-items:center;gap:4px;padding:3px 8px;background:${c}11;border:1px solid ${c}33;border-radius:3px;">
           <span style="font-family:'Orbitron',monospace;font-size:8px;color:${c};">${l}</span>
-          <span style="font-family:'Share Tech Mono',monospace;font-size:10px;color:var(--text3);">${e.date}</span>
+          <span style="font-family:'Share Tech Mono',monospace;font-size:10px;color:var(--text3);">${fmtDate(e.date,'short')}</span>
           <span style="font-size:9px;color:var(--text3);">${d}d</span>
         </div>`;
       }).join('')}
     </div>` : '';
 
-  const system = `You are a sharp SPY trader writing a brief market event preview for a live trading dashboard. Be specific, direct, and use real numbers. No disclaimers. No hedging language. Write 2-3 tight paragraphs in plain prose — no bullets, no headers. Focus on: what the consensus expectation is, what SPY historically does around this event, and what the key risk or opportunity is right now given current market conditions. Use the historical stats provided.`;
-
-  const userMsg = `Write a focused preview for the upcoming ${label} release on ${next.date} (${daysAway} days away). Search for the current consensus estimate and any recent data or analyst expectations. ${statsContext} Current SPY price is around $${window._md?.quotes?.SPY?.price?.toFixed(2) || '655'}. Mention the specific consensus number if you can find it, what a beat or miss would mean for SPY right now, and what the historical stats tell us about positioning.`;
-
-  if(typeof callAI === 'function') {
-    callAI([{role:'user', content: userMsg}], system, 500).then(reply => {
-      el.innerHTML = `
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
-          <span style="font-family:'Orbitron',monospace;font-size:10px;color:${color};padding:3px 8px;background:${color}22;border:1px solid ${color}44;border-radius:3px;">${label}</span>
-          <span style="color:var(--text3);font-size:11px;">${next.date} · ${daysAway} day${daysAway===1?'':'s'} away</span>
-          <span style="font-size:9px;color:var(--text3);margin-left:auto;">AI · site data only</span>
-        </div>
-        <div style="font-size:12px;color:var(--text2);line-height:1.7;">${reply.replace(/\n\n/g,'</p><p style=\"margin:0 0 8px;\">').replace(/\n/g,' ')}</div>
-        ${queueHtml}`;
-    }).catch(() => {
-      // Fallback: show static stats if AI fails
-      el.innerHTML = `
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
-          <span style="font-family:'Orbitron',monospace;font-size:10px;color:${color};padding:3px 8px;background:${color}22;border:1px solid ${color}44;border-radius:3px;">${label}</span>
-          <span style="color:var(--text3);font-size:11px;">${next.date} · ${daysAway} day${daysAway===1?'':'s'} away</span>
-        </div>
-        <div style="font-size:12px;color:var(--text2);line-height:1.7;">${statsContext || 'No historical data available.'}</div>
-        ${queueHtml}`;
-    });
-  } else {
-    el.innerHTML = `
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
-        <span style="font-family:'Orbitron',monospace;font-size:10px;color:${color};padding:3px 8px;background:${color}22;border:1px solid ${color}44;border-radius:3px;">${label}</span>
-        <span style="color:var(--text3);font-size:11px;">${next.date} · ${daysAway} day${daysAway===1?'':'s'} away</span>
-      </div>
-      <div style="font-size:12px;color:var(--text2);line-height:1.7;">${statsContext}</div>
-      ${queueHtml}`;
-  }
+  el.innerHTML = `
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+      <span style="font-family:'Orbitron',monospace;font-size:10px;color:${color};padding:3px 8px;background:${color}22;border:1px solid ${color}44;border-radius:3px;">${label}</span>
+      <span style="color:var(--text3);font-size:11px;">${fmtDate(next.date)} · ${daysAway===0?'today':`${daysAway} day${daysAway===1?'':'s'} away`}</span>
+      <span onclick="switchGroupTab('history','events');evRelType('${next.type}',document.getElementById('ev-reltab-${next.type}'))" style="margin-left:auto;cursor:pointer;font-size:11px;color:var(--cyan);">Full history ›</span>
+    </div>
+    ${statsHtml}
+    ${queueHtml}`;
 }
 // ─── DECLINE STATS ────────────────────────────────────────────────────────────
 function renderDeclines() {

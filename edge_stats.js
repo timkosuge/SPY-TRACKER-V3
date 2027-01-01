@@ -804,8 +804,7 @@ function esRenderReleases(){
     const upcoming = (RELEASE_DATA.upcoming[_relType] || []).filter(d => d >= today);
     const next = upcoming[0];
     if(next) {
-      const nextDate = new Date(next+'T12:00:00');
-      const daysAway = Math.ceil((nextDate - new Date()) / (1000*60*60*24));
+      const daysAway = Math.round((new Date(next+'T12:00:00Z') - new Date(today+'T12:00:00Z')) / 864e5);
       bannerEl.innerHTML = `<div style="display:flex;align-items:center;gap:12px;padding:10px 14px;background:${color}15;border:1px solid ${color}44;border-left:4px solid ${color};border-radius:4px;">
         <div style="font-family:'Orbitron',monospace;font-size:9px;color:${color};letter-spacing:1px;">NEXT ${label}</div>
         <div style="font-family:'Share Tech Mono',monospace;font-size:16px;color:${color};">${next}</div>
@@ -829,21 +828,20 @@ function esRenderReleases(){
   const pctUp = (arr, fn) => arr.filter(fn).length/arr.length*100;
 
   const dayRets   = data.map(d=>d.day_ret);
-  const ocRets    = data.filter(d=>d.oc_ret!=null).map(d=>d.oc_ret);
-  const dayRanges = data.map(d=>d.range);
   const beforeRets = data.filter(d=>d.before_ret!==null).map(d=>d.before_ret);
   const afterRets  = data.filter(d=>d.after_ret!==null).map(d=>d.after_ret);
-  const gaps       = data.map(d=>d.gap);
+  const E = eventDayStats(data);
+  const signed = v => (v>=0?'+':'')+v.toFixed(3)+'%';
 
   const statCards = document.getElementById('rel-stat-cards');
   if(statCards) {
     const stats = [
       { l:'EVENTS',        v: n,                                          sub: `${_relLookback==='all'?`2020–${ES_CUR_YEAR}`:_relLookback==='1yr'?'Last 12 mo':`${ES_CUR_YEAR} YTD`}`, c:'var(--text2)' },
-      { l:'DAY-OF % UP (OPEN→CLOSE)',   v: pctUp(ocRets,r=>r>0).toFixed(0)+'%',     sub: `avg ${avg(ocRets)>=0?'+':''}${avg(ocRets).toFixed(3)}% · n=${ocRets.length}`, c: pctUp(ocRets,r=>r>0)>55?'#00ff88':pctUp(ocRets,r=>r>0)>45?'#ffcc00':'#ff3355' },
-      { l:'AVG DAY RANGE', v: '$'+avg(dayRanges).toFixed(2),             sub: `high–low on event day`, c:'var(--cyan)' },
-      { l:'BEFORE 5 DAYS', v: pctUp(beforeRets,r=>r>0).toFixed(0)+'%',  sub: `avg ${avg(beforeRets)>=0?'+':''}${avg(beforeRets).toFixed(3)}%`, c: pctUp(beforeRets,r=>r>0)>55?'#00ff88':'#ff8800' },
-      { l:'AFTER 5 DAYS',  v: pctUp(afterRets,r=>r>0).toFixed(0)+'%',   sub: `avg ${avg(afterRets)>=0?'+':''}${avg(afterRets).toFixed(3)}%`, c: pctUp(afterRets,r=>r>0)>55?'#00ff88':'#ff3355' },
-      { l:'AVG GAP',       v: (avg(gaps)>=0?'+':'')+avg(gaps).toFixed(3)+'%', sub: `open vs prev close`, c: avg(gaps)>=0?'#00ff88':'#ff3355' },
+      { l:'DAY-OF % UP (OPEN→CLOSE)',   v: E.openToClose.up.toFixed(0)+'%',     sub: `avg ${signed(E.openToClose.avg)} · n=${E.openToClose.n}`, c: E.openToClose.up>55?'#00ff88':E.openToClose.up>45?'#ffcc00':'#ff3355' },
+      { l:'AVG DAY RANGE', v: '$'+E.range.toFixed(2),             sub: `high–low on event day`, c:'var(--cyan)' },
+      { l:'BEFORE 5 DAYS', v: E.before.up.toFixed(0)+'%',  sub: `avg ${signed(E.before.avg)}`, c: E.before.up>55?'#00ff88':'#ff8800' },
+      { l:'AFTER 5 DAYS',  v: E.after.up.toFixed(0)+'%',   sub: `avg ${signed(E.after.avg)}`, c: E.after.up>55?'#00ff88':'#ff3355' },
+      { l:'AVG GAP',       v: signed(E.gap.avg), sub: `open vs prev close`, c: E.gap.avg>=0?'#00ff88':'#ff3355' },
     ];
     statCards.innerHTML = `<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px;">
       ${stats.map(s=>`<div class="panel" style="text-align:center;border-top:3px solid ${s.c};padding:10px;">

@@ -14,16 +14,6 @@ import('./functions/futures.js').then(async m => {
 });
 """
 
-AI = r"""
-import('./functions/ai.js').then(async m => {
-  globalThis.fetch = async () => new Response(process.argv[1], { status: 403 });
-  const env = { XAI_API_KEY: 'k', MUSIC_KV: { get: async () => null, put: async () => {} } };
-  const r = await m.onRequestPost({ env, request: new Request('https://x/ai', { method: 'POST', body: '{"messages":[]}' }) });
-  console.log(JSON.stringify({ status: r.status, error: (await r.json()).error }));
-});
-"""
-
-
 def node(script, arg):
     r = subprocess.run(["node", "--input-type=module", "-e", script, arg], capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr
@@ -45,13 +35,6 @@ class FuturesFeed(unittest.TestCase):
     def test_the_stored_history_asks_for_a_month(self):
         with open("fetch_and_analyze.py", encoding="utf-8") as f:
             self.assertIn('period="60d" if not have else "1mo", interval="5m"', f.read())
-
-
-class AiErrors(unittest.TestCase):
-    def test_the_reason_given_by_the_provider_reaches_the_page(self):
-        self.assertEqual(node(AI, '{"code":"x","error":"Team has no credits"}'), {"status": 403, "error": "Team has no credits"})
-        self.assertEqual(node(AI, '{"error":{"message":"Key is blocked"}}'), {"status": 403, "error": "Key is blocked"})
-        self.assertEqual(node(AI, '{}'), {"status": 403, "error": "xAI API returned 403"})
 
 
 if __name__ == "__main__":
