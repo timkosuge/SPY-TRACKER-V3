@@ -3,6 +3,13 @@ name: Repair Weekly Expected Move (run once)
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+concurrency:
+  group: spy-tracker
+  cancel-in-progress: false
+
 jobs:
   repair:
     runs-on: ubuntu-latest
@@ -26,13 +33,20 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Repair weekly_em and rescore against static bands
+      - name: Rebuild every weekly range
+        env:
+          POLYGON_API_KEY: ${{ secrets.POLYGON_API_KEY }}
         run: python repair_wem.py
 
       - name: Rebuild exports
         env:
           POLYGON_API_KEY: ${{ secrets.POLYGON_API_KEY }}
-        run: python fetch_and_analyze.py
+        run: |
+          python fetch_and_analyze.py
+          python generate_aggregate_csv.py
+          python generate_edge_stats.py
+          python generate_chains.py
+          python generate_options_env.py
 
       - name: Push database to data branch
         run: |
@@ -41,7 +55,7 @@ jobs:
           git fetch --depth=1 origin data
           BLOB=$(git hash-object -w spy_data.db)
           TREE=$(printf '100644 blob %s\tspy_data.db\n' "$BLOB" | git mktree)
-          COMMIT=$(git commit-tree "$TREE" -p FETCH_HEAD -m "fix: weekly_em scored against static bands")
+          COMMIT=$(git commit-tree "$TREE" -p FETCH_HEAD -m "fix: every weekly range rebuilt and rescored")
           git push origin "$COMMIT":refs/heads/data
 
       - name: Commit exports
@@ -54,7 +68,8 @@ jobs:
                      window_stats.js gap_stats.js \
                      session_vol_profile.js intraday_vol_profile.js intraday_vol_stats.js \
                      large_gap_stats.js release_data.js edge_stats_data.js \
-                     data/SPY_weekly.csv data/SPY_monthly.csv data/SPY_yearly.csv
+                     data/SPY_weekly.csv data/SPY_monthly.csv data/SPY_yearly.csv \
+                     chains_data.js options_env.js
           if git diff --staged --quiet; then
             echo "No changes"
             exit 0

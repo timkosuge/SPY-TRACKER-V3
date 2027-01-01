@@ -60,12 +60,12 @@ class ScoringAgainstTheStaticBand(unittest.TestCase):
 
 
 class StaticCapture(unittest.TestCase):
-    def test_capture_uses_trading_days_and_no_multiplier(self):
+    def test_capture_prices_the_straddle_on_calendar_days_to_expiry(self):
         conn = db_with_week()
         self.addCleanup(conn.close)
         fa.set_next_week_static_wem(conn, "2026-09-18", 0.20)
         row = conn.execute("SELECT static_wem_low, static_wem_high, static_band_status FROM weekly_em WHERE week_start='2026-09-21'").fetchone()
-        half = fa.expected_move(757.0, 0.20, 5)
+        half = 0.8 * 757.0 * 0.20 * (7 / 365) ** 0.5
         self.assertAlmostEqual(row[0], round(757.0 - half, 2), places=2)
         self.assertAlmostEqual(row[1], round(757.0 + half, 2), places=2)
         self.assertEqual(row[2], "ok")
@@ -79,11 +79,10 @@ class StaticCapture(unittest.TestCase):
         self.assertAlmostEqual(hi, round(757.0 + 12.14, 2), places=2)
         self.assertAlmostEqual(lo, round(757.0 - 12.14, 2), places=2)
         self.assertEqual(straddle, 12.14)
-        self.assertEqual(days, 5)
+        self.assertEqual(days, 7)
 
-    def test_trading_days_skips_weekends_and_holidays(self):
-        self.assertEqual(fa.trading_days_between(date(2026, 9, 18), date(2026, 9, 25)), 5)
-        self.assertEqual(fa.trading_days_between(date(2026, 12, 31), date(2027, 1, 8)), 5)
+    def test_the_formula_matches_a_traded_straddle(self):
+        self.assertAlmostEqual(fa.expected_move(723.41, 0.1359, 8), 11.77, delta=0.25)
 
     def test_capture_is_written_once(self):
         conn = db_with_week()
@@ -137,6 +136,15 @@ class VixFallback(unittest.TestCase):
 
 
 class WeeklyExpiry(unittest.TestCase):
+    def test_a_holiday_friday_uses_that_weeks_thursday_expiry(self):
+        exps = [date(2026, 12, 18), date(2026, 12, 21), date(2026, 12, 24), date(2026, 12, 31), date(2027, 1, 8)]
+        self.assertEqual(fa.pick_weekly_expiry(exps, date(2026, 12, 18)), date(2026, 12, 24))
+        self.assertEqual(fa.pick_weekly_expiry(exps, date(2026, 12, 24)), date(2026, 12, 31))
+        self.assertEqual(fa.pick_weekly_expiry(exps, date(2026, 12, 31)), date(2027, 1, 8))
+
+    def test_an_unlisted_weekly_expiry_is_not_replaced_by_another(self):
+        self.assertIsNone(fa.pick_weekly_expiry([date(2026, 9, 18), date(2026, 10, 2)], date(2026, 9, 18)))
+
     def test_same_day_expiry_is_never_the_weekly(self):
         friday = date(2026, 9, 18)
         exps = [date(2026, 9, 18), date(2026, 9, 21), date(2026, 9, 25), date(2026, 10, 2)]
@@ -144,6 +152,64 @@ class WeeklyExpiry(unittest.TestCase):
 
     def test_midweek_picks_this_friday(self):
         self.assertEqual(fa.pick_weekly_expiry([date(2026, 9, 16), date(2026, 9, 18)], date(2026, 9, 16)), date(2026, 9, 18))
+
+
+class RebuildEveryWeek(unittest.TestCase):
+    NOW = fa.ET.localize(datetime(2026, 12, 31, 17, 0))
+
+    def db(self):
+        conn = sqlite3.connect(":memory:")
+        self.addCleanup(conn.close)
+        fa.init_db(conn)
+        for d, c, v in (("2026-12-11", 705.29, 20.0), ("2026-12-14", 710.0, 19.0), ("2026-12-18", 727.39, 14.0), ("2026-12-24", 740.23, 11.0), ("2026-12-31", 723.41, 15.0)):
+            conn.execute("INSERT INTO daily_ohlcv (date,open,high,low,close,volume) VALUES (?,?,?,?,?,1)", (d, c, c, c, c))
+            conn.execute("INSERT INTO vix_daily VALUES (?,?,?,?,?)", (d, v, v, v, v))
+        conn.executemany("INSERT INTO option_chain (captured_at,session_date,spot,expiry,cp,strike,bid,ask,iv) VALUES (?,?,?,?,?,?,?,?,?)", [
+            ("2026-12-18T17:19:57-05:00", "2026-12-18", 727.17, e, cp, 727.0, m, m, iv)
+            for e, cp, m, iv in (("2026-12-24", "C", 4.845, 0.1164), ("2026-12-24", "P", 3.895, 0.116), ("2027-01-08", "C", 10.755, 0.136), ("2027-01-08", "P", 8.5, 0.1361))])
+        conn.execute("INSERT INTO weekly_em (week_start, week_end) VALUES ('2026-12-15','2026-12-18')")
+        return conn
+
+    def rows(self, conn):
+        return {r[0]: r[1:] for r in conn.execute("SELECT week_start, band_source, static_wem_range/2, static_wem_days, week_close, closed_inside FROM weekly_em ORDER BY 1")}
+
+    def test_every_week_gets_one_monday_row_with_a_source(self):
+        import repair_wem as R
+        conn = self.db()
+        with mock.patch.object(R, "POLYGON_KEY", ""):
+            R.rebuild(conn, self.NOW)
+            first = self.rows(conn)
+            R.rebuild(conn, self.NOW)
+        self.assertEqual(self.rows(conn), first)
+        self.assertEqual(list(first), ["2026-12-14", "2026-12-21", "2026-12-28", "2027-01-04"])
+        self.assertEqual([r[0] for r in first.values()], ["VIX", "Straddle", "VIX", "VIX"])
+        self.assertAlmostEqual(first["2026-12-21"][1], 8.74, places=2)
+        self.assertEqual([r[2] for r in first.values()], [7, 6, 7, 8])
+        self.assertEqual(first["2026-12-28"][3:], (723.41, 0))
+        self.assertEqual(first["2027-01-04"][3:], (None, None))
+
+    def test_traded_prices_replace_an_estimate_when_a_key_is_set(self):
+        import repair_wem as R
+        asked = []
+        stamp = lambda h, m: int(fa.ET.localize(datetime(2026, 12, 24, h, m)).timestamp() * 1000)
+
+        class Reply:
+            status_code, text = 200, ""
+            def __init__(self, url): self.c = 4.0 if "C00740000" in url else 3.7
+            def raise_for_status(self): pass
+            def json(self): return {"results": [{"t": stamp(15, 58), "c": self.c - 1}, {"t": stamp(15, 59), "c": self.c}, {"t": stamp(16, 5), "c": 99}]}
+
+        def get(url, **kw):
+            asked.append(url)
+            return Reply(url)
+
+        conn = self.db()
+        with mock.patch.object(R, "POLYGON_PAUSE_SECONDS", 0), mock.patch.object(R.requests, "get", get):
+            self.assertEqual(R.traded_straddle("2026-12-24", date(2026, 12, 31), 740.23), 7.7)
+        self.assertIn("O:SPY261231C00740000/range/1/minute/2026-12-24/2026-12-24", asked[0])
+        with mock.patch.object(R, "POLYGON_KEY", "k"), mock.patch.object(R, "traded_straddle", lambda d, e, c: 7.7 if d == "2026-12-24" else None):
+            R.rebuild(conn, self.NOW)
+        self.assertEqual(self.rows(conn)["2026-12-28"][:2], ("Straddle", 7.7))
 
 
 class SettledWeek(unittest.TestCase):

@@ -862,7 +862,7 @@ function renderWEM(md){
     const mid  = staticMid;
     const halfRange = isStatic ? staticHalfRange : _dynHalf;
     const price = spy.price || mid || 0;
-    const staticNote = staticOk ? (staticVix ? ' · VIX-IMPLIED BAND' : '') : ' · STATIC BAND UNAVAILABLE FOR THIS WEEK';
+    const staticNote = staticOk ? (staticVix ? ' · BAND ESTIMATED FROM VIX' : '') : ' · STATIC BAND UNAVAILABLE FOR THIS WEEK';
 
     $('wemWeekLabel').textContent=`⬡ ${cur.week_start > ctToday() ? 'NEXT WEEK' : 'CURRENT WEEK'} — ${fmtDate(cur.week_start)} TO ${fmtDate(cur.week_end)}${isStatic?' · STATIC RANGE':' · LIVE GAUGE'}${staticNote}`;
 
@@ -913,7 +913,7 @@ function renderWEM(md){
     if (compEl) compEl.innerHTML = comparisonHtml;
 
     const iv = staticIV || liveIV || 0;
-    const dailyEM   = expectedMove(mid, iv, 1);
+    const dailyEM   = expectedMove(mid, iv, ONE_SESSION);
     const weeklyEM  = staticOk ? staticHalfRange : expectedMove(mid, iv, 7);
     const monthlyEM = expectedMove(mid, iv, 30);
 
@@ -939,14 +939,14 @@ function renderWEM(md){
     const emRow = $('emBoxRow');
     if(emRow) emRow.innerHTML =
       emBox('DAILY EXPECTED MOVE',   dailyEM,   `1 day · IV ${fmt(iv*100,1)}%`) +
-      emBox('WEEKLY EXPECTED MOVE',  weeklyEM,  staticOk?`Fixed at prior week close · ${cur.static_wem_days ? cur.static_wem_days + ' trading days' : '7 days'} · ${cur.atm_straddle ? 'ATM straddle $' + fmt(cur.atm_straddle,2) : (staticVix?'VIX':'weekly ATM IV') + ' ' + fmt(staticIV*100,1) + '%'}`:`7 days at live IV ${fmt(iv*100,1)}% · static band unavailable`) +
+      emBox('WEEKLY EXPECTED MOVE',  weeklyEM,  staticOk?`Fixed at prior week close · ${cur.static_wem_days || 7} days to expiry · ${cur.atm_straddle ? 'ATM straddle $' + fmt(cur.atm_straddle,2) : (staticVix?'estimated from '+(cur.band_source||'VIX')+', IV':'weekly ATM IV') + ' ' + fmt(staticIV*100,1) + '%'}`:`7 days at live IV ${fmt(iv*100,1)}% · static band unavailable`) +
       emBox('MONTHLY EXPECTED MOVE', monthlyEM, `30 days · IV ${fmt(iv*100,1)}%`);
   }
 
   if(stats.total_weeks){
     const win = stats.window ? `${stats.window.from} → ${stats.window.to}` : '';
     $('wemStatsGrid').innerHTML=[
-      {l:'SCORED WEEKS',  v:stats.total_weeks, sub: (stats.weeks_vix_implied?`${stats.weeks_weekly_atm_iv} weekly ATM IV · ${stats.weeks_vix_implied} VIX-implied · `:'')+win},
+      {l:'SCORED WEEKS',  v:stats.total_weeks, sub: (stats.weeks_vix_implied?`${stats.weeks_weekly_atm_iv} from option prices · ${stats.weeks_vix_implied} estimated from VIX · `:'')+win},
       {l:'AVG RANGE ±',   v:'$'+fmt(stats.avg_range/2,2), sub:'static band'},
       {l:'% CLOSED INSIDE', v:fmt(stats.pct_inside,1)+'%', sub:`n=${stats.total_weeks}`},
       {l:'% CLOSED OUTSIDE', v:fmt(stats.pct_outside,1)+'%', sub:`n=${stats.total_weeks}`},
@@ -1300,7 +1300,7 @@ ${stats.breach_by_day[d]||0} <span style="font-size:10px;color:var(--text3)">of 
   }
 
   $('wemHistBody').innerHTML=[...wems].reverse().map(w=>{ const ok=(w.static_band_status==='ok'||w.static_band_status==='vix')&&w.static_wem_low!=null; const vix=w.static_band_status==='vix'; return `<tr${ok?'':' style="opacity:0.55"'}>
-    <td>${fmtDate(w.week_start,'short')}${ok?(vix?' <span title="VIX-implied band — weekly ATM IV was not captured" style="color:#ffcc00">v</span>':''):' <span title="No static band for this week" style="color:#ff8800">•</span>'}</td>
+    <td>${fmtDate(w.week_start,'short')}${ok?(vix?` <span title="Estimated from ${w.band_source||'VIX'} — no option prices held for this week" style="color:#ffcc00">v</span>`:''):' <span title="No static band for this week" style="color:#ff8800">•</span>'}</td>
     <td>$${fmt(w.friday_close||w.wem_mid,2)}</td>
     <td class="up">${ok?'$'+fmt(w.static_wem_high,2):'—'}</td>
     <td class="dn">${ok?'$'+fmt(w.static_wem_low,2):'—'}</td>
