@@ -3916,6 +3916,7 @@ async function refreshLiveData() {
       if (active('hub')) { renderHub(merged, _sd); loadFuturesChart(); }
       if (active('desk')) renderDesk(merged, _sd);
       if (active('range-filter') && typeof renderRangeFilter === 'function') renderRangeFilter();
+      if (active('options-env') && typeof renderOptionsEnv === 'function') renderOptionsEnv();
       updateLevelBar(merged.quotes?.['SPY']?.price);
       updateWEMPrice(merged.quotes?.['SPY']?.price);
       if (active('overview')) renderOverview(merged);
