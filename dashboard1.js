@@ -480,8 +480,7 @@ function initHubRadar() {
   const spy = q['SPY'] || {};
   const gex = md.gex || {};
   const wems = md.weekly_em || [];
-  const _wTd1 = new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago'}).format(new Date());
-  const wem = wems.find(w=>w.week_start<=_wTd1&&w.week_end>=_wTd1) || wems.find(w=>!w.week_close) || wems[0];
+  const wem = activeWem(wems);
   const vix = q['^VIX']?.price || 20;
   const fg = md.fear_greed || {};
   const fgVal = fg.value != null ? fg.value : fg.score || 50;
@@ -883,8 +882,7 @@ function renderDesk(md,sd){
   if(!el)return;
   const q=md.quotes||{},spy=q['SPY']||{};
   const wems=md.weekly_em||[];
-  const _wTd2=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago'}).format(new Date());
-  const wem=wems.find(w=>w.week_start<=_wTd2&&w.week_end>=_wTd2)||wems.find(w=>!w.week_close)||wems[0];
+  const wem=activeWem(wems);
   const gex=md.gex||{};
   const pcr=md.options_summary?.pc_ratio_vol;
   const vix=q['^VIX']?.price||0;
@@ -2605,7 +2603,7 @@ function renderOptions(md){
   const ivEl=$('optsIVPanel');
   if(ivEl){
     const vix=q['^VIX']?.price||0;
-    const wem=md.weekly_em?.[0];
+    const wem=activeWem(md.weekly_em);
     const dailyEM = atm_iv && cur ? expectedMove(cur, atm_iv, 1).toFixed(2) : null;
     ivEl.innerHTML=[
       {l:'ATM IV', v:atm_iv?fmt(atm_iv_pct,2)+'%':'—', c:atm_iv_pct>25?'#ff3355':atm_iv_pct>18?'#ff8800':atm_iv_pct>12?'#ffcc00':'#00ff88'},
@@ -2824,7 +2822,7 @@ function renderVolatility(md){
   const spy=q['SPY']||{};
   const vix=vs?.price||0;
   const atm_iv = md.gex?.atm_iv || md.weekly_em?.[0]?.atm_iv;
-  const wem = md.weekly_em?.[0] || {};
+  const wem = activeWem(md.weekly_em) || {};
   const opt = md.options_summary || {};
   const sd = typeof _sd !== 'undefined' ? _sd : [];
 

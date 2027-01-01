@@ -806,8 +806,7 @@ window.fredValue = fredValue;
 function renderWEM(md){
   const wems=md.weekly_em||[], stats=md.wem_stats||{};
   const q=md.quotes||{}, spy=q['SPY']||{};
-  const _wTdA=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago'}).format(new Date());
-  const cur=wems.find(w=>w.week_start<=_wTdA&&w.week_end>=_wTdA)||wems.find(w=>!w.week_close)||wems[0];
+  const cur=activeWem(wems);
   // Ensure live atm_iv is always on md.gex
   if (!md.gex) md.gex = {};
   if (!md.gex.atm_iv && window._md?.gex?.atm_iv) md.gex.atm_iv = window._md.gex.atm_iv;
@@ -832,7 +831,7 @@ function renderWEM(md){
     if (dynBtn)    { dynBtn.style.background    = m==='dynamic'?'var(--cyan)':'transparent'; dynBtn.style.color    = m==='dynamic'?'#000':'var(--text2)'; dynBtn.style.borderColor    = m==='dynamic'?'var(--cyan)':'var(--border)'; }
     if (staticBtn) { staticBtn.style.background = m==='static' ?'var(--cyan)':'transparent'; staticBtn.style.color = m==='static' ?'#000':'var(--text2)'; staticBtn.style.borderColor = m==='static' ?'var(--cyan)':'var(--border)'; }
     if (desc) desc.textContent = m==='static'
-      ? 'One-sigma implied move set at Friday close from the next Friday expiry · fixed for the week · every statistic on this page is scored against it'
+      ? 'Implied move set at the prior week close from the next Friday expiry · fixed for the week · every statistic on this page is scored against it'
       : 'Live gauge only · remaining days at the current IV · not used for scoring';
     const lbl = $('wemZScoreLabel');
     if (lbl) lbl.textContent = m==='static'
@@ -865,7 +864,7 @@ function renderWEM(md){
     const price = spy.price || mid || 0;
     const staticNote = staticOk ? (staticVix ? ' · VIX-IMPLIED BAND' : '') : ' · STATIC BAND UNAVAILABLE FOR THIS WEEK';
 
-    $('wemWeekLabel').textContent=`⬡ CURRENT WEEK — ${cur.week_start} TO ${cur.week_end}${isStatic?' · STATIC RANGE':' · LIVE GAUGE'}${staticNote}`;
+    $('wemWeekLabel').textContent=`⬡ ${cur.week_start > ctToday() ? 'NEXT WEEK' : 'CURRENT WEEK'} — ${fmtDate(cur.week_start)} TO ${fmtDate(cur.week_end)}${isStatic?' · STATIC RANGE':' · LIVE GAUGE'}${staticNote}`;
 
     $('wemCurrentHeader').innerHTML=`
       <div class="wem-big-card">
@@ -874,7 +873,7 @@ function renderWEM(md){
         <div class="wem-big-sub">${price>lo?'+':''}$${fmt(price-lo,2)} from here</div>
       </div>
       <div class="wem-big-card">
-        <div class="wem-big-lbl">${isStatic?'ANCHOR (FRI CLOSE)':'MID (ANCHOR)'}</div>
+        <div class="wem-big-lbl">${isStatic?'ANCHOR (PRIOR WEEK CLOSE)':'MID (ANCHOR)'}</div>
         <div class="wem-big-val">$${fmt(mid,2)}</div>
         <div class="wem-big-sub">±$${fmt(halfRange,2)} range</div>
       </div>
@@ -897,7 +896,7 @@ function renderWEM(md){
         <span style="color:var(--text3);">·</span>
         <span style="color:#ff8800;">${decay.toFixed(0)}% decay · ${cur.dte||'?'} DTE remaining</span>
         <span style="color:var(--text3);">·</span>
-        <span style="color:var(--text3);">Fri IV ${staticIV?fmt(staticIV*100,1)+'%':'—'} → Live IV ${atmIV?fmt(atmIV*100,1)+'%':'—'}</span>
+        <span style="color:var(--text3);">Locked IV ${staticIV?fmt(staticIV*100,1)+'%':'—'} → Live IV ${atmIV?fmt(atmIV*100,1)+'%':'—'}</span>
       </div>`;
     }
 
@@ -905,7 +904,7 @@ function renderWEM(md){
     $('wemTabNeedle').style.left = pct+'%';
     const nlbl = $('wemTabNeedleLabel'); if(nlbl) nlbl.textContent = '$'+fmt(price,2);
     $('wemTabLowLbl').textContent  = '$'+fmt(lo,2);
-    $('wemTabMidLbl').textContent  = (isStatic?'FRI CLOSE ':'MID ')+'$'+fmt(mid,2);
+    $('wemTabMidLbl').textContent  = (isStatic?'PRIOR WEEK CLOSE ':'MID ')+'$'+fmt(mid,2);
     $('wemTabHighLbl').textContent = '$'+fmt(hi,2);
     $('wemTabPosText').textContent = `SPY $${fmt(price,2)} · ${price>=lo&&price<=hi?'INSIDE WEM ✓':'OUTSIDE WEM ⚠'} · ±$${fmt(halfRange,2)} · DTE ${cur.dte||'—'}${isStatic?' · STATIC':''}`;
 
@@ -940,7 +939,7 @@ function renderWEM(md){
     const emRow = $('emBoxRow');
     if(emRow) emRow.innerHTML =
       emBox('DAILY EXPECTED MOVE',   dailyEM,   `1 day · IV ${fmt(iv*100,1)}%`) +
-      emBox('WEEKLY EXPECTED MOVE',  weeklyEM,  staticOk?`Fixed at Fri close · 7 days · ${staticVix?'VIX':'weekly ATM IV'} ${fmt(staticIV*100,1)}%`:`7 days at live IV ${fmt(iv*100,1)}% · static band unavailable`) +
+      emBox('WEEKLY EXPECTED MOVE',  weeklyEM,  staticOk?`Fixed at prior week close · ${cur.static_wem_days ? cur.static_wem_days + ' trading days' : '7 days'} · ${cur.atm_straddle ? 'ATM straddle $' + fmt(cur.atm_straddle,2) : (staticVix?'VIX':'weekly ATM IV') + ' ' + fmt(staticIV*100,1) + '%'}`:`7 days at live IV ${fmt(iv*100,1)}% · static band unavailable`) +
       emBox('MONTHLY EXPECTED MOVE', monthlyEM, `30 days · IV ${fmt(iv*100,1)}%`);
   }
 
@@ -1153,7 +1152,7 @@ ${stats.breach_by_day[d]||0} <span style="font-size:10px;color:var(--text3)">of 
     const z0BX = bX + (1.8/3.6)*bW;          // z=0 center x position
 
     const modeNote = isStatic2
-      ? `Static ±$${fmt(halfRange2,2)} · fixed from Fri close`
+      ? `Static ±$${fmt(halfRange2,2)} · fixed from prior week close`
       : `Live gauge ±$${fmt(halfRange2,2)} · ${cur?.dte||'?'} DTE${_sOk?'':' · static band unavailable'}`;
 
     zEl.innerHTML = `
@@ -1381,8 +1380,7 @@ function buildContext(md, sd) {
   const fg = md?.fear_greed || {}, o = md?.options_summary || {};
   const tnx = q['^TNX'] || {}, irx = q['^IRX'] || {}, tyx = q['^TYX'] || {};
   const wems = md?.weekly_em || [], stats = md?.wem_stats || {};
-  const _wTdB=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago'}).format(new Date());
-  const wem = wems.find(w=>w.week_start<=_wTdB&&w.week_end>=_wTdB)||wems.find(w=>!w.week_close)||wems[0];
+  const wem = activeWem(wems);
   const day = sd?.[0] || {}, prev = sd?.[1] || {}, m = day.measurements || {}, v = day.volume_analysis || {};
   const gex = md?.gex || {};
   const fgVal = fg.value != null ? fg.value : fg.score;
@@ -1460,7 +1458,7 @@ OHLC:
   This Week: O:$${fmt(wOpen,2)} H:$${fmt(wHigh,2)} L:$${fmt(wLow,2)}
   This Month: O:$${fmt(mOpen,2)} H:$${fmt(mHigh,2)} L:$${fmt(mLow,2)}
 
-WEM (static, one-sigma): Low:$${fmt(wemBand(wem)?.lo,2)} Mid:$${fmt(wemBand(wem)?.mid,2)} High:$${fmt(wemBand(wem)?.hi,2)} ±$${fmt(wemBand(wem)?.half,2)} IV:${fmt((wem?.atm_iv||0)*100,2)}%
+WEM (static): Low:$${fmt(wemBand(wem)?.lo,2)} Mid:$${fmt(wemBand(wem)?.mid,2)} High:$${fmt(wemBand(wem)?.hi,2)} ±$${fmt(wemBand(wem)?.half,2)} IV:${fmt((wem?.atm_iv||0)*100,2)}%
   History: ${stats.total_weeks||0} weeks, ${fmt(stats.pct_inside,1)}% closed inside WEM
 
 HVNs (recent): ${hvns||'none'}
@@ -2046,8 +2044,7 @@ function runPatternAlerts(md, sd) {
   const tnx = q['^TNX'] || {}, irx = q['^IRX'] || {};
   const fg = md?.fear_greed || {}, fgVal = fg.value != null ? fg.value : fg.score;
   const wems = md?.weekly_em || [];
-  const _wTdC=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago'}).format(new Date());
-  const wem = wems.find(w=>w.week_start<=_wTdC&&w.week_end>=_wTdC)||wems.find(w=>!w.week_close)||wems.slice(-1)[0];
+  const wem = activeWem(wems);
   const spy = q['SPY'] || {}, day = sd?.[0] || {};
   const alerts = [];
 
@@ -2070,10 +2067,10 @@ function runPatternAlerts(md, sd) {
   // WEM breach
   if (wem && spy.price) {
     const _b = wemBand(wem) || wem; const _lo = _b.lo ?? wem.wem_low, _hi = _b.hi ?? wem.wem_high;
-    if (spy.price < _lo) alerts.push({ level: 'high', icon: '📉', text: `SPY at $${fmt(spy.price,2)} is BELOW WEM Low $${fmt(_lo,2)} — WEM breached to downside by $${fmt(wem.wem_low-spy.price,2)}.`, badge: 'WEM BREACH' });
-    else if (spy.price > _hi) alerts.push({ level: 'high', icon: '📈', text: `SPY at $${fmt(spy.price,2)} is ABOVE WEM High $${fmt(_hi,2)} — WEM breached to upside by $${fmt(spy.price-wem.wem_high,2)}.`, badge: 'WEM BREACH' });
-    else if (spy.price < _lo * 1.005) alerts.push({ level: 'med', icon: '⚠️', text: `SPY approaching WEM Low $${fmt(_lo,2)} — currently $${fmt(spy.price-wem.wem_low,2)} away.`, badge: 'NEAR WEM LOW' });
-    else if (spy.price > _hi * 0.995) alerts.push({ level: 'med', icon: '⚠️', text: `SPY approaching WEM High $${fmt(_hi,2)} — currently $${fmt(wem.wem_high-spy.price,2)} away.`, badge: 'NEAR WEM HIGH' });
+    if (spy.price < _lo) alerts.push({ level: 'high', icon: '📉', text: `SPY at $${fmt(spy.price,2)} is BELOW WEM Low $${fmt(_lo,2)} — WEM breached to downside by $${fmt(_lo-spy.price,2)}.`, badge: 'WEM BREACH' });
+    else if (spy.price > _hi) alerts.push({ level: 'high', icon: '📈', text: `SPY at $${fmt(spy.price,2)} is ABOVE WEM High $${fmt(_hi,2)} — WEM breached to upside by $${fmt(spy.price-_hi,2)}.`, badge: 'WEM BREACH' });
+    else if (spy.price < _lo * 1.005) alerts.push({ level: 'med', icon: '⚠️', text: `SPY approaching WEM Low $${fmt(_lo,2)} — currently $${fmt(spy.price-_lo,2)} away.`, badge: 'NEAR WEM LOW' });
+    else if (spy.price > _hi * 0.995) alerts.push({ level: 'med', icon: '⚠️', text: `SPY approaching WEM High $${fmt(_hi,2)} — currently $${fmt(_hi-spy.price,2)} away.`, badge: 'NEAR WEM HIGH' });
   }
 
   // Yield curve
@@ -2246,8 +2243,7 @@ async function generateLevelAnalysis(md, sd, forceRefresh) {
 
     // WEM — objective, IV-derived
     const wems = md.weekly_em||[];
-    const _wTdD=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago'}).format(new Date());
-    const wem = wems.find(w=>w.week_start<=_wTdD&&w.week_end>=_wTdD)||wems.find(w=>!w.week_close)||wems[0];
+    const wem = activeWem(wems);
 
     // HVN last 5 sessions
     const hvns = (sd||[]).slice(0,5)
@@ -2279,7 +2275,7 @@ PREV DAY: O $${fmt(prevOpen,2)} | H $${fmt(prevHigh,2)} | L $${fmt(prevLow,2)} |
 THIS WEEK: O $${fmt(wOpen,2)} | H $${fmt(wHigh,2)} | L $${fmt(wLow,2)}
 THIS MONTH: O $${fmt(mOpen,2)} | H $${fmt(mHigh,2)} | L $${fmt(mLow,2)}
 PRE-MARKET: ${pmPrice?'$'+fmt(pmPrice,2):'not available'}
-WEM RANGE (static, one-sigma): Low $${fmt(wemBand(wem)?.lo,2)} / Mid $${fmt(wemBand(wem)?.mid,2)} / High $${fmt(wemBand(wem)?.hi,2)} (±$${fmt(wemBand(wem)?.half,2)})
+WEM RANGE (static): Low $${fmt(wemBand(wem)?.lo,2)} / Mid $${fmt(wemBand(wem)?.mid,2)} / High $${fmt(wemBand(wem)?.hi,2)} (±$${fmt(wemBand(wem)?.half,2)})
 HIGH VOLUME NODES (last 5 days): ${hvns.length?hvns.join(', '):'none found'}
 UNFILLED GAPS within $20: ${gaps.length?gaps.join(', '):'none found'}`;
 
@@ -2462,7 +2458,7 @@ async function generateEventImpact(md, sd) {
       return;
     }
 
-    const wem = md.weekly_em?.find(w=>!w.week_close)||md.weekly_em?.[0];
+    const wem = activeWem(md.weekly_em);
     const eventStr = upcoming.map(e=>`${e.name} in ${e.days} days (${e.date})`).join(', ');
     const vix = md.quotes?.['^VIX']?.price||0;
     const pcr = md.options_summary?.pc_ratio_vol||0;
@@ -3820,8 +3816,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 function updateWEMPrice(price) {
   if (!price || !_md) return;
   const wems = _md.weekly_em || [];
-  const _wTdF=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago'}).format(new Date());
-  const cur  = wems.find(w=>w.week_start<=_wTdF&&w.week_end>=_wTdF)||wems.find(w=>!w.week_close)||wems[0];
+  const cur  = activeWem(wems);
   if (!cur) return;
   const _band = wemBand(cur);
   if (!_band) return;

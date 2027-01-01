@@ -1,6 +1,9 @@
+import json
 import sqlite3
+import subprocess
 import unittest
-from datetime import date
+from datetime import date, datetime
+from unittest import mock
 
 import fetch_and_analyze as fa
 
@@ -141,6 +144,58 @@ class WeeklyExpiry(unittest.TestCase):
 
     def test_midweek_picks_this_friday(self):
         self.assertEqual(fa.pick_weekly_expiry([date(2026, 9, 16), date(2026, 9, 18)], date(2026, 9, 16)), date(2026, 9, 18))
+
+
+class SettledWeek(unittest.TestCase):
+    def week_close_at(self, target, now):
+        conn = sqlite3.connect(":memory:")
+        self.addCleanup(conn.close)
+        fa.init_db(conn)
+        conn.executemany("INSERT INTO daily_ohlcv (date,open,high,low,close,volume) VALUES (?,?,?,?,?,1)", [
+            ("2026-12-24", 739.0, 741.0, 738.0, 740.23),
+            ("2026-12-28", 739.0, 740.0, 736.0, 737.00),
+            ("2026-12-31", 728.0, 729.0, 721.0, 723.41),
+        ])
+        real = fa.session_closed
+        with mock.patch.object(fa, "session_closed", lambda d: real(d, fa.ET.localize(now))), mock.patch.object(fa, "_get_vix_iv", lambda: 0.17):
+            fa.compute_weekly_em(conn, target, atm_iv_override=0.13)
+        return conn.execute("SELECT week_close FROM weekly_em WHERE week_start='2026-12-28'").fetchone()[0]
+
+    def test_a_week_ending_on_a_thursday_settles_at_that_close(self):
+        self.assertIsNone(self.week_close_at("2026-12-31", datetime(2026, 12, 31, 15, 40)))
+        self.assertEqual(self.week_close_at("2026-12-31", datetime(2026, 12, 31, 16, 7)), 723.41)
+
+    def test_a_holiday_friday_morning_run_keeps_the_settled_close(self):
+        self.assertEqual(self.week_close_at("2027-01-01", datetime(2027, 1, 1, 9, 7)), 723.41)
+
+
+class ActiveWeek(unittest.TestCase):
+    OLD = {"week_start": "2026-12-28", "week_end": "2027-01-01", "week_close": 723.41, "wem_low": 733.0, "static_wem_low": 729.55}
+    NEW = {"week_start": "2027-01-04", "week_end": "2027-01-08", "week_close": None, "wem_low": None, "wem_high": None, "wem_mid": None, "dte": None,
+           "friday_close": 723.41, "static_wem_low": 711.64, "static_wem_high": 735.18, "static_wem_range": 23.54, "static_wem_days": 5}
+
+    def pick(self, rows, today):
+        with open("shared.js", encoding="utf-8") as f:
+            src = f.read()
+        js = src[:src.index("const $=id=>")] + f"\nprocess.stdout.write(JSON.stringify(activeWem({json.dumps(rows)}, '{today}') ?? null));"
+        return json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+
+    def test_the_next_band_shows_once_the_week_has_closed(self):
+        w = self.pick([self.NEW, self.OLD], "2026-12-31")
+        self.assertEqual((w["week_start"], w["wem_low"], w["wem_high"], w["wem_mid"], w["dte"]), ("2027-01-04", 711.64, 735.18, 723.41, 5))
+
+    def test_an_open_week_stays_on_screen(self):
+        self.assertEqual(self.pick([dict(self.OLD, week_close=None)], "2026-12-30")["week_start"], "2026-12-28")
+        self.assertEqual(self.pick([self.NEW, dict(self.OLD, week_close=None)], "2026-12-31")["week_start"], "2026-12-28")
+
+    def test_a_closed_week_shows_when_no_next_band_is_locked(self):
+        self.assertEqual(self.pick([self.OLD], "2026-12-31")["week_start"], "2026-12-28")
+        self.assertIsNone(self.pick([], "2026-12-31"))
+
+    def test_the_week_is_picked_in_one_place(self):
+        for name in ("dashboard1.js", "dashboard1b.js", "dashboard2.js", "index.html"):
+            with open(name, encoding="utf-8") as f:
+                self.assertNotRegex(f.read(), r"const (wem|cur)\s*=[^;]*(\.find\(w=>|weekly_em\?*\.*\[0\])", name)
 
 
 class Stats(unittest.TestCase):

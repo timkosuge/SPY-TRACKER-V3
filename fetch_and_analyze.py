@@ -1029,10 +1029,8 @@ def compute_weekly_em(conn, target_date, atm_iv_override=None, is_next_week=Fals
         wem_mid   = round(prev_close, 2)
         wem_range = round(dyn_half * 2, 2)
 
-        next_day_str = (today + timedelta(days=1)).strftime("%Y-%m-%d")
-        is_last_trading_day = today.weekday() == 4 or (today.weekday() == 3 and next_day_str in HOLIDAY_FRIDAYS)
-        now_ct = datetime.now(CT)
-        settled = is_last_trading_day and (now_ct.hour, now_ct.minute) >= MARKET_CLOSE_CT
+        last_session = max(d for d in (monday + timedelta(days=i) for i in range(5)) if is_trading_day(d))
+        settled = session_closed(last_session.isoformat())
 
         existing = c.execute("SELECT week_start FROM weekly_em WHERE week_start=?", (week_start,)).fetchone()
         if existing:

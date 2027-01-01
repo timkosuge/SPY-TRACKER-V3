@@ -4586,7 +4586,7 @@ async function renderLiveChart() {
     // Price range — include overlays in range calculation
     const md2 = (typeof _md !== 'undefined') ? _md : {};
     const wems = md2.weekly_em || [];
-    const wem  = wems.find(w=>!w.week_close) || wems[0];
+    const wem  = activeWem(wems);
     const SPY_ATH = 697.84;
 
     const allPrices = recent.flatMap(d => [d.high, d.low]);
@@ -4844,7 +4844,7 @@ async function renderLiveChart() {
 
     // Key level overlays (WEM)
     const md2 = (typeof _md !== 'undefined') ? _md : {};
-    const wem  = (md2.weekly_em||[]).find(w=>!w.week_close) || (md2.weekly_em||[])[0];
+    const wem  = activeWem(md2.weekly_em);
     const drawLvl = (price, color, label) => {
       if (!price || price < lo || price > hi) return;
       const y = toY(price);

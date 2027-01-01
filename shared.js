@@ -13,6 +13,13 @@ function wilson95(k, n) {
   return { lo: Math.max(0, (c - r) / d) * 100, hi: Math.min(1, (c + r) / d) * 100 };
 }
 const payloadRows=v=>v==null?[]:(Array.isArray(v)?v:(v.records||[]));
+const ctToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago'}).format(new Date());
+function activeWem(wems, today) {
+  const t = today || ctToday(), rows = wems || [];
+  const w = rows.find(r => r.week_start <= t && r.week_end >= t && !r.week_close) || rows.find(r => !r.week_close) || rows[0];
+  if (!w || w.wem_low != null || w.static_wem_low == null) return w;
+  return { ...w, dte: w.dte ?? w.static_wem_days, wem_low: w.static_wem_low, wem_high: w.static_wem_high, wem_mid: w.friday_close, wem_range: w.static_wem_range };
+}
 const $=id=>document.getElementById(id);
 const _liveIds = {};
 function liveEmbedSrc(channel, params) {
