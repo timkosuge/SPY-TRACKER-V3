@@ -131,10 +131,6 @@ jobs:
         if: steps.clock.outputs.run == 'true'
         run: python generate_range_filter.py
 
-      - name: Score strategies
-        if: steps.clock.outputs.run == 'true'
-        run: python generate_strategies.py
-
       - name: Measure the clock
         if: steps.clock.outputs.close == 'true'
         run: python generate_clock.py
@@ -195,7 +191,7 @@ jobs:
                      session_vol_profile.js intraday_vol_profile.js intraday_vol_stats.js \
                      large_gap_stats.js release_data.js edge_stats_data.js \
                      data/SPY_weekly.csv data/SPY_monthly.csv data/SPY_yearly.csv \
-                     breadth_data.json tic_holdings.js health.json chains_data.js range_filter.js strategies_data.js strategies.json clock_data.js options_env.js cot_data.js smart_dumb.js margin_data.js \
+                     breadth_data.json tic_holdings.js health.json chains_data.js range_filter.js clock_data.js options_env.js cot_data.js smart_dumb.js margin_data.js \
                      earnings_data.js release_dates/cpi_dates.csv release_dates/nfp_dates.csv release_dates/fomc_dates.csv
           if git diff --staged --quiet; then
             echo "No payload changes"

@@ -6,7 +6,7 @@ import payload_meta
 
 WRITERS = ["generate_window_stats.py", "generate_decline_data.py", "generate_relief_data.py", "generate_release_data.py",
            "generate_tod_stats.py", "generate_expiry_data.py", "generate_intraday_patterns.py", "generate_large_gap_stats.py",
-           "generate_edge_stats.py", "generate_chains.py", "generate_range_filter.py", "generate_strategies.py",
+           "generate_edge_stats.py", "generate_chains.py", "generate_range_filter.py",
            "generate_clock.py", "generate_options_env.py", "generate_tic_holdings.py", "fetch_and_analyze.py"]
 
 

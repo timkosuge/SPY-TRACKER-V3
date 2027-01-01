@@ -10,7 +10,6 @@ from datetime import datetime
 import pytz
 
 import generate_range_filter as R
-import generate_strategies as G
 
 ET = pytz.timezone("America/New_York")
 
@@ -72,29 +71,6 @@ class FinishedSessions(unittest.TestCase):
         self.assertEqual([r[0] for r in R.daily_rows(self.db(), mid)], ["2026-09-18"])
         self.assertEqual([r[0] for r in R.daily_rows(self.db(), after)], ["2026-09-18", "2026-09-21"])
 
-    def test_both_call_generators_read_through_it(self):
-        with open("generate_strategies.py", encoding="utf-8") as f:
-            self.assertIn("rows = daily_rows(conn)", f.read())
-
-
-class NarrowSide(unittest.TestCase):
-    def test_the_any_narrow_strategy_mirrors_any_wide(self):
-        with open("strategies.json", encoding="utf-8") as f:
-            S = {s["id"]: s for s in json.load(f)["strategies"]}
-        self.assertEqual((S["A6"]["entry"], S["A6"]["role"], S["A6"]["mode"]), (["or_narrow"], "avoid", "A"))
-        self.assertEqual(S["A4"]["entry"], ["or_wide"])
-
-    def test_the_card_shows_the_narrow_side_when_only_the_mirror_is_armed(self):
-        r = lambda k, n: G.rate(k, n)
-        mk = lambda id, role, mode, e, hold=None: {"id": id, "name": id, "role": role, "mode": mode, "hold": hold, "n": 100, "either_side": {"0.75": e, "1.5": e}, "exits": {"close": {"n": 100, "long": r(50, 100), "short": r(50, 100)}, "3": {"n": 100, "long": r(50, 100), "short": r(50, 100)}}, "peak_min_median": 240, "contracts": {"scored": 0}}
-        results = [mk("A0", "control", "A", r(36, 100)), mk("A4", "trade", "A", r(70, 100)), mk("A6", "avoid", "A", r(25, 166)),
-                   mk("B0", "control", "B", r(50, 100), 3)]
-        today = {"prior_class": "middle", "vix": 15.01, "vix_bucket": "15 to 20", "dd_bucket": "within 2%"}
-        d = G.decide(results, [], today, ["B0"], ["A0", "A4", "A6"], 773.0, [{"id": "close", "label": "Close"}])
-        rows = {x["q"]: x for x in d["rows"]}
-        self.assertEqual(rows["Day trade?"]["a"], "Only if the first 30 minutes run wide")
-        self.assertEqual(rows["If the range is narrow?"]["a"], "Stay out")
-        self.assertIn("15% of 166", rows["If the range is narrow?"]["why"])
 
 if __name__ == "__main__":
     unittest.main()
