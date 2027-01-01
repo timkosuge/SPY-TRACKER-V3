@@ -818,11 +818,11 @@ def store_vol_term(conn):
 
 
 def store_futures_bars(conn):
-    """Upsert ES front-month 5-minute bars around the clock, timestamped in New York; 60 days on an empty table, 5 days otherwise."""
+    """Upsert ES front-month 5-minute bars around the clock, timestamped in New York; 60 days on an empty table, one month otherwise because Yahoo returns no futures bars for 7 days or less."""
     try:
         import yfinance as yf
         have = conn.execute("SELECT COUNT(*) FROM futures_bars").fetchone()[0]
-        hist = yf.Ticker("ES=F").history(period="60d" if not have else "5d", interval="5m", prepost=True)
+        hist = yf.Ticker("ES=F").history(period="60d" if not have else "1mo", interval="5m", prepost=True)
         if hist is None or hist.empty:
             print("  futures_bars: no data returned")
             return 0

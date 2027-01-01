@@ -6061,6 +6061,7 @@ async function generateSovereignAI() {
       })
     });
     const data = await resp.json();
+    if (data.error) throw new Error(data.error);
     const text = data.content || '';
     if (el) {
       el.innerHTML = text.split('\n\n').filter(p => p.trim()).map(p => `<p style="margin-bottom:14px;">${p.trim()}</p>`).join('');

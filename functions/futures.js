@@ -1,3 +1,7 @@
+// Yahoo returns no futures bars for a request of 7 days or less.
+const YAHOO_RANGE = '10d';
+const FALLBACK_SECONDS = 30 * 60 * 60;
+
 function sessionStartEpoch(now) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(now).filter(x => x.type !== 'literal').map(x => [x.type, x.value]));
   const etMins = Number(p.hour) * 60 + Number(p.minute);
@@ -10,7 +14,8 @@ function sessionStartEpoch(now) {
 function sessionPayload(bars) {
   const start = sessionStartEpoch(new Date());
   const inSession = bars.filter(b => b.t >= start);
-  const use = inSession.length >= 2 ? inSession : bars;
+  const recent = bars.filter(b => b.t > bars[bars.length - 1].t - FALLBACK_SECONDS);
+  const use = inSession.length >= 2 ? inSession : recent;
   const first = use[0], last = use[use.length - 1];
   return {
     bars: use, session_start: start, session_in_window: inSession.length >= 2,
@@ -54,24 +59,10 @@ export async function onRequestGet(context) {
     } catch(e) {}
   }
 
-  // ── Source 2: Yahoo Finance query2 with browser-like headers ────────────────
+  // ── Source 2: Yahoo Finance ─────────────────────────────────────────────────
   try {
-    const symbol = 'ES=F';
-    const now    = Math.floor(Date.now() / 1000);
-    const start  = now - 30 * 60 * 60;
-    const url = `https://query2.finance.yahoo.com/v8/finance/chart/${symbol}?interval=5m&period1=${start}&period2=${now}&includePrePost=true&corsDomain=finance.yahoo.com`;
-    const r = await fetch(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-        'Accept': 'application/json, text/plain, */*',
-        'Accept-Language': 'en-US,en;q=0.9',
-        'Referer': 'https://finance.yahoo.com/quote/ES=F/',
-        'Origin': 'https://finance.yahoo.com',
-        'sec-fetch-dest': 'empty',
-        'sec-fetch-mode': 'cors',
-        'sec-fetch-site': 'same-site'
-      }
-    });
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/ES=F?interval=5m&range=${YAHOO_RANGE}&includePrePost=true`;
+    const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json' } });
     if (r.ok) {
       const data = await r.json();
       const result = data?.chart?.result?.[0];
@@ -82,8 +73,6 @@ export async function onRequestGet(context) {
           .map((t, i) => ({ t, o: quote.open?.[i], h: quote.high?.[i], l: quote.low?.[i], c: quote.close?.[i], v: quote.volume?.[i] }))
           .filter(b => b.c != null && b.c > 0);
         if (bars.length >= 2) {
-          const last = bars[bars.length - 1];
-          const first = bars[0];
           return new Response(JSON.stringify({
             symbol: 'ES=F', name: 'S&P 500 Futures', source: 'yahoo_v8', ...sessionPayload(bars)
           }), { headers: corsHeaders });

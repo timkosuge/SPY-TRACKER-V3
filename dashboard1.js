@@ -870,7 +870,7 @@ async function loadFuturesChart() {
     </div>
     <div style="font-family:'Orbitron',monospace;font-size:8px;color:var(--text3);letter-spacing:1px;">${symbol} · ${bars.length} BARS · ${source.includes('1m')?'1MIN':'5MIN'}</div>`;
   el.style.position = 'relative';
-  const _fl = document.getElementById('futuresPanelLabel'); if (_fl) _fl.textContent = `⬡ S&P 500 FUTURES — ${symbol} · ${source}`;
+  const _fl = document.getElementById('futuresPanelLabel'); if (_fl) _fl.textContent = `⬡ S&P 500 FUTURES — ${symbol} · THROUGH ${new Date(bars[bars.length - 1].t * 1000).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' }).toUpperCase()} CT`;
   el.appendChild(hdrDiv);
 }
 

@@ -68,7 +68,7 @@ export async function onRequestPost(context) {
     const data = await response.json();
 
     if (!response.ok) {
-      const msg = data.error?.message || `xAI API returned ${response.status}`;
+      const msg = (typeof data.error === 'string' ? data.error : data.error?.message) || `xAI API returned ${response.status}`;
       return new Response(JSON.stringify({ error: msg }), { status: response.status, headers: CORS });
     }
 
