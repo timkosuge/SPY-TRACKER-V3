@@ -65,7 +65,7 @@ class StaticCapture(unittest.TestCase):
         self.addCleanup(conn.close)
         fa.set_next_week_static_wem(conn, "2026-09-18", 0.20)
         row = conn.execute("SELECT static_wem_low, static_wem_high, static_band_status FROM weekly_em WHERE week_start='2026-09-21'").fetchone()
-        half = 757.0 * 0.20 * (7 / 365) ** 0.5
+        half = 0.8 * 757.0 * 0.20 * (7 / 365) ** 0.5
         self.assertAlmostEqual(row[0], round(757.0 - half, 2), places=2)
         self.assertAlmostEqual(row[1], round(757.0 + half, 2), places=2)
         self.assertEqual(row[2], "ok")
@@ -76,13 +76,17 @@ class StaticCapture(unittest.TestCase):
         fa.set_next_week_static_wem(conn, "2026-09-18", 0.20, atm_straddle=12.14)
         lo, hi, straddle, days = conn.execute(
             "SELECT static_wem_low, static_wem_high, atm_straddle, static_wem_days FROM weekly_em WHERE week_start='2026-09-21'").fetchone()
-        self.assertAlmostEqual(hi, round(757.0 + 1.25 * 12.14, 2), places=2)
-        self.assertAlmostEqual(lo, round(757.0 - 1.25 * 12.14, 2), places=2)
+        self.assertAlmostEqual(hi, round(757.0 + 12.14, 2), places=2)
+        self.assertAlmostEqual(lo, round(757.0 - 12.14, 2), places=2)
         self.assertEqual(straddle, 12.14)
         self.assertEqual(days, 7)
 
+    def test_the_range_is_the_size_of_the_theotrade_script(self):
+        script = 723.41 * 0.1769 * (6 / 365) ** 0.5 * 0.70
+        self.assertAlmostEqual(fa.expected_move(723.41, 0.1359, 8), script, delta=0.25)
+
     def test_the_formula_matches_a_traded_straddle(self):
-        self.assertAlmostEqual(fa.expected_move(723.41, 0.1359, 8), 1.25 * 11.77, delta=0.3)
+        self.assertAlmostEqual(fa.expected_move(723.41, 0.1359, 8), 11.77, delta=0.25)
 
     def test_capture_is_written_once(self):
         conn = db_with_week()
@@ -183,7 +187,7 @@ class RebuildEveryWeek(unittest.TestCase):
         self.assertEqual(self.rows(conn), first)
         self.assertEqual(list(first), ["2026-12-14", "2026-12-21", "2026-12-28", "2027-01-04"])
         self.assertEqual([r[0] for r in first.values()], ["VIX", "Straddle", "VIX", "VIX"])
-        self.assertAlmostEqual(first["2026-12-21"][1], 1.25 * 8.74, delta=0.011)
+        self.assertAlmostEqual(first["2026-12-21"][1], 8.74, delta=0.011)
         self.assertEqual([r[2] for r in first.values()], [7, 6, 7, 8])
         self.assertEqual(first["2026-12-28"][3:], (723.41, 0))
         self.assertEqual(first["2027-01-04"][3:], (None, None))
@@ -211,7 +215,7 @@ class RebuildEveryWeek(unittest.TestCase):
             R.rebuild(conn, self.NOW)
         source, half = self.rows(conn)["2026-12-28"][:2]
         self.assertEqual(source, "Straddle")
-        self.assertAlmostEqual(half, 1.25 * 7.7, delta=0.011)
+        self.assertAlmostEqual(half, 7.7, delta=0.011)
 
 
 class SettledWeek(unittest.TestCase):

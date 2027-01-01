@@ -74,9 +74,9 @@ def rebuild(conn, now=None):
             straddle, iv = held[3], held[0]
         if not straddle and POLYGON_KEY and (date.today() - date.fromisoformat(close_date)).days < 728:
             straddle = traded_straddle(close_date, expiry, close)
-            iv = round(fa.STRADDLE_TO_RANGE * straddle / fa.expected_move(close, 1, days), 4) if straddle else None
+            iv = round(straddle / fa.expected_move(close, 1, days), 4) if straddle else None
         if straddle:
-            half, status, source = fa.STRADDLE_TO_RANGE * straddle, "ok", "Straddle"
+            half, status, source = straddle, "ok", "Straddle"
         elif held and held[1] == "ok" and held[0] and expiry.weekday() == 4:
             iv = held[0]
             half, status, source = fa.expected_move(close, iv, days), "ok", "ATM IV"

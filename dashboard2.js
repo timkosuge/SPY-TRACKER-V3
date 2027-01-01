@@ -831,7 +831,7 @@ function renderWEM(md){
     if (dynBtn)    { dynBtn.style.background    = m==='dynamic'?'var(--cyan)':'transparent'; dynBtn.style.color    = m==='dynamic'?'#000':'var(--text2)'; dynBtn.style.borderColor    = m==='dynamic'?'var(--cyan)':'var(--border)'; }
     if (staticBtn) { staticBtn.style.background = m==='static' ?'var(--cyan)':'transparent'; staticBtn.style.color = m==='static' ?'#000':'var(--text2)'; staticBtn.style.borderColor = m==='static' ?'var(--cyan)':'var(--border)'; }
     if (desc) desc.textContent = m==='static'
-      ? '1.25 × the ATM straddle at the prior week close, a range built to hold about 68% of weekly closes · fixed for the week · every statistic on this page is scored against it'
+      ? 'The ATM straddle at the prior week close · fixed for the week · every statistic on this page is scored against it'
       : 'Live gauge only · remaining days at the current IV · not used for scoring';
     const lbl = $('wemZScoreLabel');
     if (lbl) lbl.textContent = m==='static'
@@ -939,7 +939,7 @@ function renderWEM(md){
     const emRow = $('emBoxRow');
     if(emRow) emRow.innerHTML =
       emBox('DAILY EXPECTED MOVE',   dailyEM,   `1 day · IV ${fmt(iv*100,1)}%`) +
-      emBox('WEEKLY EXPECTED MOVE',  weeklyEM,  staticOk?`Fixed at prior week close · ${cur.static_wem_days || 7} days to expiry · ${cur.atm_straddle ? '1.25 × ATM straddle $' + fmt(cur.atm_straddle,2) : (staticVix?'estimated from '+(cur.band_source||'VIX')+', IV':'weekly ATM IV') + ' ' + fmt(staticIV*100,1) + '%'}`:`7 days at live IV ${fmt(iv*100,1)}% · static band unavailable`) +
+      emBox('WEEKLY EXPECTED MOVE',  weeklyEM,  staticOk?`Fixed at prior week close · ${cur.static_wem_days || 7} days to expiry · ${cur.atm_straddle ? 'ATM straddle $' + fmt(cur.atm_straddle,2) : (staticVix?'estimated from '+(cur.band_source||'VIX')+', IV':'weekly ATM IV') + ' ' + fmt(staticIV*100,1) + '%'} · 68% range $${fmt(mid - 1.25*weeklyEM,2)} to $${fmt(mid + 1.25*weeklyEM,2)}`:`7 days at live IV ${fmt(iv*100,1)}% · static band unavailable`) +
       emBox('MONTHLY EXPECTED MOVE', monthlyEM, `30 days · IV ${fmt(iv*100,1)}%`);
   }
 
@@ -1036,12 +1036,12 @@ ${stats.breach_by_day[d]||0} <span style="font-size:10px;color:var(--text3)">of 
       <svg width="100%" viewBox="0 0 ${dW} ${dH.toFixed(0)}" style="display:block;height:auto;">
         <rect x="${padL}" y="${Y(1).toFixed(1)}" width="${plotW}" height="${(2 * unit).toFixed(1)}" fill="rgba(0,204,255,0.10)"/>
         ${line(1, 'rgba(0,204,255,0.75)')}${line(-1, 'rgba(0,204,255,0.75)')}
-        ${line(0.8, 'rgba(0,204,255,0.4)', '4,4')}${line(-0.8, 'rgba(0,204,255,0.4)', '4,4')}
+        ${line(1.25, 'rgba(0,204,255,0.4)', '4,4')}${line(-1.25, 'rgba(0,204,255,0.4)', '4,4')}
         ${line(0, 'rgba(255,255,255,0.15)')}
         ${label(1, 'HIGH', 'var(--green)')}${label(0, 'MID', 'var(--text3)')}${label(-1, 'LOW', 'var(--red)')}
         ${dots}${monthSVG}${nowSVG}
       </svg>
-      <div style="font-size:10px;color:var(--text3);margin-top:4px;">Each dot is one week's close, drawn at its true distance from the prior week's close · solid lines are the expected range · dashed lines are the straddle alone · ${total} weeks</div>`;
+      <div style="font-size:10px;color:var(--text3);margin-top:4px;">Each dot is one week's close, drawn at its true distance from the prior week's close · solid lines are the expected range (ATM straddle) · dashed lines are 1.25 × the straddle, the 68% range · ${total} weeks</div>`;
   }
 
   // ── THERMOMETER + BELL ────────────────────────────────────────────────────
