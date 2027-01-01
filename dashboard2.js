@@ -3640,7 +3640,7 @@ function mergeLiveData(md, liveQuotes, liveFG) {
   merged.live_merged_at = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'America/Chicago' }) + ' CT';
   // Keep todayOpen in _spyLevels current so CHG/OPEN cell stays accurate
   if (window._spyLevels && merged.quotes?.['SPY']?.open) {
-    window._spyLevels.todayOpen = merged.quotes['SPY'].open;
+    window._spyLevels.todayOpen = shownSession().pending ? 0 : merged.quotes['SPY'].open;
   }
   return merged;
 }

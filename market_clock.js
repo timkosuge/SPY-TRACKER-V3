@@ -61,6 +61,13 @@
     const secsToClose = state === 'open' ? (closeMins - et.mins) * 60 - et.secs : null;
     return { etDate: et.date, etMins: et.mins, etSecs: et.secs, weekday: et.weekday, isTradingDay: trading, holiday, earlyClose: early, openMins, closeMins, state, secsToOpen, secsToClose, nextOpenDate };
   }
+  function shownSession(now) {
+    const s = nyseSession(now);
+    if (s.isTradingDay) return { date: s.etDate, isToday: true, pending: s.etMins < s.openMins };
+    let d = new Date(s.etDate + 'T12:00:00Z');
+    do { d = new Date(d.getTime() - 864e5); } while (!isTradingDay(d));
+    return { date: iso(d), isToday: false, pending: false };
+  }
   function upcomingClosures(now, n) {
     const et = etParts(now || new Date());
     const y = Number(et.date.slice(0, 4));
@@ -80,5 +87,5 @@
     return { mins: Number(p.hour) * 60 + Number(p.minute), weekday: p.weekday };
   }
   window.nyseHolidays = nyseHolidays; window.nyseHolidayMap = nyseHolidayMap; window.isTradingDay = isTradingDay;
-  window.nyseSession = nyseSession; window.upcomingClosures = upcomingClosures; window.zoneClock = zoneClock; window.zoneMinutes = zoneMinutes; window.nyseEarlyCloses = earlyCloseMap;
+  window.nyseSession = nyseSession; window.shownSession = shownSession; window.upcomingClosures = upcomingClosures; window.zoneClock = zoneClock; window.zoneMinutes = zoneMinutes; window.nyseEarlyCloses = earlyCloseMap;
 })();

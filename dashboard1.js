@@ -895,8 +895,9 @@ function renderDesk(md,sd){
   const ctNowDesk = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago' }));
   const ctY=ctNowDesk.getFullYear(), ctM=String(ctNowDesk.getMonth()+1).padStart(2,'0'), ctD=String(ctNowDesk.getDate()).padStart(2,'0');
   const today=`${ctY}-${ctM}-${ctD}`;
-  const todayRow=rows.find(r=>r.date===today)||null;
-  const prevRow=rows.find(r=>r.date!==today)||null;
+  const shown=shownSession();
+  const todayRow=shown.pending?null:rows.find(r=>r.date===shown.date)||null;
+  const prevRow=rows.find(r=>r.date<shown.date)||null;
 
   // Previous week — computed in CT
   const getWeekOf = (dateStr) => {
@@ -946,9 +947,7 @@ function renderDesk(md,sd){
   // Key price levels from history
   const thisYear  = today.substring(0,4);
   const prevYear  = String(parseInt(thisYear)-1);
-  const prevMonth = today.substring(0,7) === rows.filter(r=>r.date<today)[0]?.date.substring(0,7)
-    ? null : (() => { const d=new Date(today+'T12:00:00'); d.setMonth(d.getMonth()-1); return d.toISOString().substring(0,7); })();
-  const prevMonthStr = (() => { const d=new Date(today+'T12:00:00'); d.setMonth(d.getMonth()-1); return d.toISOString().substring(0,7); })();
+  const prevMonthStr = (() => { const d=new Date(today.substring(0,7)+'-15T12:00:00Z'); d.setUTCMonth(d.getUTCMonth()-1); return d.toISOString().substring(0,7); })();
 
   // Current week open = first trading day of this week
   // Prefer live value set by fetchWeekOpen() which uses /spyintraday or Monday's Yahoo open
@@ -983,15 +982,15 @@ function renderDesk(md,sd){
 
   // Previous close + gap
   const prevClose = prevRow?.close || spy.prev_close || spy.previous_close || 0;
-  const changeAmt = cur && prevClose ? cur - prevClose : null;
+  const changeAmt = !shown.pending && cur && prevClose ? cur - prevClose : null;
   const changePct = changeAmt && prevClose ? changeAmt / prevClose * 100 : null;
-  const todayOpen = spy.open || todayRow?.open || 0;
+  const todayOpen = shown.pending ? 0 : spy.open || todayRow?.open || 0;
   const gapAmt    = todayOpen && prevClose ? todayOpen - prevClose : null;
   const gapPct    = gapAmt && prevClose ? gapAmt / prevClose * 100 : null;
   const changeFromOpen = cur && todayOpen ? cur - todayOpen : null;
   const changeFOPct    = changeFromOpen && todayOpen ? changeFromOpen / todayOpen * 100 : null;
-  const dayHigh = spy.high || todayRow?.high || 0;
-  const dayLow  = spy.low  || todayRow?.low  || 0;
+  const dayHigh = shown.pending ? 0 : spy.high || todayRow?.high || 0;
+  const dayLow  = shown.pending ? 0 : spy.low  || todayRow?.low  || 0;
 
   // Ratios
   const spx = q['^GSPC']?.price || q['SPX']?.price || 0;
@@ -1187,14 +1186,8 @@ function renderDesk(md,sd){
       <div style="display:flex;gap:4px;margin-top:2px;font-family:'Orbitron',monospace;font-size:6px;letter-spacing:1px;">
         <div style="flex:5;text-align:center;color:var(--text3);border-top:1px solid rgba(255,255,255,0.1);padding-top:1px;">PREV DAY</div>
         <div style="flex:3;text-align:center;color:#ffcc00;border-top:1px solid rgba(255,204,0,0.3);padding-top:1px;display:flex;align-items:center;justify-content:center;gap:4px;">PRE-MARKET <span onclick="window._clearPMCache&&window._clearPMCache()" title="Refresh PM levels" style="cursor:pointer;color:#ffcc00;opacity:0.6;font-size:8px;" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.6">↻</span></div>
-        <div style="flex:7;text-align:center;color:var(--cyan);border-top:1px solid rgba(0,204,255,0.3);padding-top:1px;">TODAY</div>
+        <div style="flex:7;text-align:center;color:var(--cyan);border-top:1px solid rgba(0,204,255,0.3);padding-top:1px;">${shown.isToday?'TODAY':fmtDate(shown.date,'short').toUpperCase()}</div>
       </div>
-    </div>
-
-    <!-- INTRADAY PATTERN RECOGNITION — directly under SPY PRICE DATA -->
-    <div class="panel" style="margin-bottom:10px;">
-      <div style="font-family:'Orbitron',monospace;font-size:9px;letter-spacing:2px;color:var(--cyan);margin-bottom:8px;">⬡ TODAY'S INTRADAY PATTERN</div>
-      <div id="deskPatternPanel"><div style="padding:10px;font-size:12px;color:var(--text3);">Initializing pattern data...</div></div>
     </div>
 
     <!-- BREADTH STRIP -->
@@ -1290,11 +1283,7 @@ function renderDesk(md,sd){
                     : (wem.atm_iv&&wem.atm_iv>0) ? wem.atm_iv
                     : (wem.static_wem_iv&&wem.static_wem_iv>0) ? wem.static_wem_iv : null;
         const em    = midP>0 && iv>0 ? expectedMove(midP, iv, ONE_SESSION) : 0;
-        // Detect if market is currently open using ET time
-        const _etNow = new Date(new Date().toLocaleString('en-US',{timeZone:'America/New_York'}));
-        const _etDow = _etNow.getDay(); // 0=Sun,6=Sat
-        const _etMins = _etNow.getHours()*60+_etNow.getMinutes();
-        const mktOpen = _etDow>=1 && _etDow<=5 && _etMins>=570 && _etMins<960; // 9:30am-4:00pm ET weekdays
+        const mktOpen = isMarketOpen();
         // When closed, use sd[0].close as anchor — most reliable last trading day close
         // Find last row with a real close (skip holidays/missing data)
         // friday_close in wem is the official EOD close from the database
@@ -1558,8 +1547,6 @@ function renderDesk(md,sd){
 
   // Fill today's session from live quotes
   renderDeskSession(md,sd);
-  // Intraday pattern recognition
-  try { renderIntradayPattern(md, sd); } catch(e) { console.warn('pattern:', e); }
 }
 
 function renderDeskSession(md,sd){

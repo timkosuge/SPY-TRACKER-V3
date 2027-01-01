@@ -91,10 +91,6 @@ jobs:
         if: steps.clock.outputs.run == 'true'
         run: python generate_expiry_data.py
 
-      - name: Generate intraday patterns
-        if: steps.clock.outputs.run == 'true'
-        run: python generate_intraday_patterns.py
-
       - name: Generate decline/drawdown data
         if: steps.clock.outputs.run == 'true'
         run: python generate_decline_data.py
@@ -186,7 +182,7 @@ jobs:
           git add -f spy_data.json market_data.json \
                      analog_data.js tod_stats.js \
                      intraday_library.js expiry_data.js \
-                     intraday_patterns.js decline_data.js relief_data.js \
+                     decline_data.js relief_data.js \
                      window_stats.js gap_stats.js \
                      session_vol_profile.js intraday_vol_profile.js intraday_vol_stats.js \
                      large_gap_stats.js release_data.js edge_stats_data.js \

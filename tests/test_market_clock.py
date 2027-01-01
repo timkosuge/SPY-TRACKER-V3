@@ -27,6 +27,17 @@ class MarketClock(unittest.TestCase):
     def test_weekday_is_taken_in_new_york(self):
         self.assertEqual(run_js("window.nyseSession(new Date('2026-09-22T01:00:00Z')).weekday"), "Mon")
 
+    def test_the_shown_session_is_the_last_one_traded_when_the_market_is_closed(self):
+        show = lambda t: run_js(f"window.shownSession(new Date('{t}'))")
+        self.assertEqual(show("2027-01-01T15:00:00Z"), {"date": "2026-12-31", "isToday": False, "pending": False})
+        self.assertEqual(show("2027-01-03T18:00:00Z"), {"date": "2026-12-31", "isToday": False, "pending": False})
+
+    def test_the_shown_session_is_today_but_empty_until_the_open(self):
+        show = lambda t: run_js(f"window.shownSession(new Date('{t}'))")
+        self.assertEqual(show("2027-01-04T14:29:00Z"), {"date": "2027-01-04", "isToday": True, "pending": True})
+        self.assertEqual(show("2027-01-04T14:30:00Z"), {"date": "2027-01-04", "isToday": True, "pending": False})
+        self.assertEqual(show("2027-01-05T02:00:00Z"), {"date": "2027-01-04", "isToday": True, "pending": False})
+
     def test_page_holidays_match_python(self):
         for y in (2025, 2026, 2027):
             self.assertEqual(sorted(run_js(f"[...window.nyseHolidays({y})]")), sorted(d.isoformat() for d in nyse_holidays(y)))

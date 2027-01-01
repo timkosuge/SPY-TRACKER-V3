@@ -7,7 +7,7 @@ import unittest
 
 import fetch_and_analyze as fa
 
-WRAPPED = ("EXPIRY_DATA", "INTRADAY_SESSION_STATS", "INTRADAY_PATTERNS")
+WRAPPED = ("EXPIRY_DATA", "INTRADAY_SESSION_STATS")
 
 
 class LibraryReader(unittest.TestCase):
@@ -39,7 +39,7 @@ class PageReaders(unittest.TestCase):
     def test_every_page_use_of_a_wrapped_payload_goes_through_payload_rows(self):
         found = []
         for p in sorted(glob.glob("*.js")) + ["index.html"]:
-            if p in ("expiry_data.js", "intraday_library.js", "intraday_patterns.js"):
+            if p in ("expiry_data.js", "intraday_library.js"):
                 continue
             with open(p, encoding="utf-8", errors="ignore") as f:
                 lines = f.read().split("\n")
