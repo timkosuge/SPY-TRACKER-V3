@@ -831,7 +831,7 @@ function renderWEM(md){
     if (dynBtn)    { dynBtn.style.background    = m==='dynamic'?'var(--cyan)':'transparent'; dynBtn.style.color    = m==='dynamic'?'#000':'var(--text2)'; dynBtn.style.borderColor    = m==='dynamic'?'var(--cyan)':'var(--border)'; }
     if (staticBtn) { staticBtn.style.background = m==='static' ?'var(--cyan)':'transparent'; staticBtn.style.color = m==='static' ?'#000':'var(--text2)'; staticBtn.style.borderColor = m==='static' ?'var(--cyan)':'var(--border)'; }
     if (desc) desc.textContent = m==='static'
-      ? 'Implied move set at the prior week close from the next Friday expiry · fixed for the week · every statistic on this page is scored against it'
+      ? '1.25 × the ATM straddle at the prior week close, a range built to hold about 68% of weekly closes · fixed for the week · every statistic on this page is scored against it'
       : 'Live gauge only · remaining days at the current IV · not used for scoring';
     const lbl = $('wemZScoreLabel');
     if (lbl) lbl.textContent = m==='static'
@@ -939,7 +939,7 @@ function renderWEM(md){
     const emRow = $('emBoxRow');
     if(emRow) emRow.innerHTML =
       emBox('DAILY EXPECTED MOVE',   dailyEM,   `1 day · IV ${fmt(iv*100,1)}%`) +
-      emBox('WEEKLY EXPECTED MOVE',  weeklyEM,  staticOk?`Fixed at prior week close · ${cur.static_wem_days || 7} days to expiry · ${cur.atm_straddle ? 'ATM straddle $' + fmt(cur.atm_straddle,2) : (staticVix?'estimated from '+(cur.band_source||'VIX')+', IV':'weekly ATM IV') + ' ' + fmt(staticIV*100,1) + '%'}`:`7 days at live IV ${fmt(iv*100,1)}% · static band unavailable`) +
+      emBox('WEEKLY EXPECTED MOVE',  weeklyEM,  staticOk?`Fixed at prior week close · ${cur.static_wem_days || 7} days to expiry · ${cur.atm_straddle ? '1.25 × ATM straddle $' + fmt(cur.atm_straddle,2) : (staticVix?'estimated from '+(cur.band_source||'VIX')+', IV':'weekly ATM IV') + ' ' + fmt(staticIV*100,1) + '%'}`:`7 days at live IV ${fmt(iv*100,1)}% · static band unavailable`) +
       emBox('MONTHLY EXPECTED MOVE', monthlyEM, `30 days · IV ${fmt(iv*100,1)}%`);
   }
 
@@ -1005,98 +1005,43 @@ ${stats.breach_by_day[d]||0} <span style="font-size:10px;color:var(--text3)">of 
 
   // ── DOT PLOT ──────────────────────────────────────────────────────────────
   if(dotEl) {
-    const dW = 700;
-    const dH = 340;
-    const padX = 24, padY = 20;
-    const dotR   = 8;
-    const rectH  = 140;
-    const rectY  = dH/2 - rectH/2 + 10;
-    const overY  = 50;
-    const plotW  = dW - padX*2;
-    const slotW  = plotW / Math.max(total + 1, 2);
+    const nowPos = halfRange2 > 0 ? (price2 - mid2) / halfRange2 : null;
+    const all = nowPos == null ? histZ : [...histZ, nowPos];
+    const top = Math.max(1.5, ...all) + 0.3, bot = Math.min(-1.5, ...all) - 0.3;
+    const dW = 700, unit = 64, padL = 56, padR = 12, padT = 8, padB = 24, dotR = 7;
+    const plotH = (top - bot) * unit, dH = padT + plotH + padB;
+    const plotW = dW - padL - padR;
+    const slotW = plotW / (total + 1);
+    const X = i => padL + (i + 0.5) * slotW;
+    const Y = v => padT + (top - v) * unit;
+    const colorOf = v => v > 1 ? '#00ff88' : v < -1 ? '#ff3355' : '#ffcc00';
+    const pct = n => fmt(n / Math.max(total, 1) * 100, 0);
+    const mono = 'font-family="Share Tech Mono,monospace"';
 
-    const step = Math.max(1, Math.floor(total/6));
-    const timeLabels = histWeeks
-      .map((w,i) => ({i, label: w.week_start?.slice(2,7)||''}))
-      .filter((_,i) => i % step === 0);
-
-    const dotsSVG = histWeeks.map((w,i) => {
-      const cx = padX + (i + 0.5) * slotW;
-      // Use static or dynamic range for dot positioning
-      const wLo = w.static_wem_low, wHi = w.static_wem_high;
-      const wRange = wHi - wLo;
-      let cy, color;
-      if(w.week_close > wHi) {
-        const excess = Math.min((w.week_close - wHi) / (wRange * 0.5), 1);
-        cy = rectY - excess * (overY - 4) - dotR;
-        color = '#00ff88';
-      } else if(w.week_close < wLo) {
-        const excess = Math.min((wLo - w.week_close) / (wRange * 0.5), 1);
-        cy = rectY + rectH + excess * (overY - 4) + dotR;
-        color = '#ff3355';
-      } else {
-        const pct2 = (w.week_close - wLo) / wRange;
-        cy = rectY + rectH - pct2 * rectH;
-        color = '#ffcc00';
-      }
-      const isNewest = i === total - 1;
-      return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isNewest?dotR+2:dotR}"
-        fill="${color}" opacity="${isNewest?1:0.72}"
-        stroke="${isNewest?'white':'none'}" stroke-width="${isNewest?1.5:0}"/>`;
-    }).join('');
-
-    var _cwDot = '';
-    if (lo2 && hi2 && price2 && (hi2 - lo2) > 0) {
-      var _cwRange = hi2 - lo2;
-      var _cwX = (padX + (total + 0.5) * slotW).toFixed(1);
-      var _cwCy, _cwCol;
-      if (price2 > hi2) {
-        _cwCy = (rectY - Math.min((price2 - hi2) / (_cwRange * 0.5), 1) * (overY - 4) - dotR).toFixed(1);
-        _cwCol = '#00ff88';
-      } else if (price2 < lo2) {
-        _cwCy = (rectY + rectH + Math.min((lo2 - price2) / (_cwRange * 0.5), 1) * (overY - 4) + dotR).toFixed(1);
-        _cwCol = '#ff3355';
-      } else {
-        _cwCy = (rectY + rectH - ((price2 - lo2) / _cwRange) * rectH).toFixed(1);
-        _cwCol = '#ffcc00';
-      }
-      var _cwLY = (parseFloat(_cwCy) - dotR - 5).toFixed(1);
-      _cwDot = '<circle cx="' + _cwX + '" cy="' + _cwCy + '" r="' + (dotR+3) + '" fill="none" stroke="' + _cwCol + '" stroke-width="1.5" opacity="0.4"/>'
-             + '<circle cx="' + _cwX + '" cy="' + _cwCy + '" r="' + dotR + '" fill="' + _cwCol + '" opacity="0.95" stroke="white" stroke-width="2"/>'
-             + '<text x="' + _cwX + '" y="' + _cwLY + '" text-anchor="middle" fill="' + _cwCol + '" font-size="8" font-family="Orbitron,monospace" letter-spacing="1">NOW</text>';
-    }
+    const months = histWeeks.map((w, i) => ({ i, m: w.week_start.slice(0, 7) })).filter((x, i, a) => !i || a[i - 1].m !== x.m);
+    const monthSVG = months.filter((x, i) => i % Math.ceil(months.length / 7) === 0).map(x =>
+      `<text x="${X(x.i).toFixed(1)}" y="${(dH - 6).toFixed(1)}" text-anchor="middle" fill="var(--text3)" font-size="13" ${mono}>${new Date(x.m + '-15T12:00:00Z').toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' })}</text>`).join('');
+    const line = (v, color, dash) => `<line x1="${padL}" y1="${Y(v).toFixed(1)}" x2="${dW - padR}" y2="${Y(v).toFixed(1)}" stroke="${color}" stroke-width="1.5"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`;
+    const label = (v, t, color) => `<text x="${padL - 8}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" fill="${color}" font-size="13" ${mono}>${t}</text>`;
+    const dots = histWeeks.map((w, i) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(histZ[i]).toFixed(1)}" r="${dotR}" fill="${colorOf(histZ[i])}" opacity="0.8"><title>${fmtDate(w.week_start)}: closed $${fmt(w.week_close, 2)}, range $${fmt(w.static_wem_low, 2)} to $${fmt(w.static_wem_high, 2)}</title></circle>`).join('');
+    const nowSVG = nowPos == null ? '' : `<circle cx="${X(total).toFixed(1)}" cy="${Y(nowPos).toFixed(1)}" r="${dotR}" fill="${colorOf(nowPos)}" stroke="white" stroke-width="2"/>
+        <text x="${(dW - padR).toFixed(1)}" y="${(Y(nowPos) - 13).toFixed(1)}" text-anchor="end" fill="white" font-size="13" ${mono}>NOW</text>`;
 
     dotEl.innerHTML = `
       <div style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:11px;">
-        <span style="color:#00ff88;">▲ Above: ${aboveCount} (${fmt(aboveCount/Math.max(total,1)*100,0)}%)</span>
-        <span style="color:#ffcc00;">● Inside: ${insideCount} (${fmt(insideCount/Math.max(total,1)*100,0)}%)</span>
-        <span style="color:#ff3355;">▼ Below: ${belowCount} (${fmt(belowCount/Math.max(total,1)*100,0)}%)</span>
+        <span style="color:#00ff88;">▲ Above: ${aboveCount} (${pct(aboveCount)}%)</span>
+        <span style="color:#ffcc00;">● Inside: ${insideCount} (${pct(insideCount)}%)</span>
+        <span style="color:#ff3355;">▼ Below: ${belowCount} (${pct(belowCount)}%)</span>
       </div>
-      <svg width="100%" height="${dH}" viewBox="0 0 ${dW} ${dH}" preserveAspectRatio="xMidYMid meet" style="display:block;">
-        <defs>
-          <linearGradient id="rg3" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%"   stop-color="#00ff88" stop-opacity="0.1"/>
-            <stop offset="50%"  stop-color="#ffcc00" stop-opacity="0.06"/>
-            <stop offset="100%" stop-color="#ff3355" stop-opacity="0.1"/>
-          </linearGradient>
-        </defs>
-        <text x="${padX}" y="${rectY-overY-6}" fill="#00ff8866" font-size="8" font-family="Orbitron,monospace">ABOVE RANGE</text>
-        <text x="${padX}" y="${rectY+rectH+overY+18}" fill="#ff335566" font-size="8" font-family="Orbitron,monospace">BELOW RANGE</text>
-        <rect x="${padX}" y="${rectY}" width="${plotW}" height="${rectH}" rx="3" fill="url(#rg3)"/>
-        <rect x="${padX}" y="${rectY}" width="${plotW}" height="${rectH}" rx="3" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="1.5"/>
-        <text x="${padX+6}" y="${rectY+12}" fill="rgba(0,255,136,0.45)" font-size="8" font-family="Orbitron,monospace">HIGH</text>
-        <text x="${padX+6}" y="${rectY+rectH/2+4}" fill="rgba(255,255,255,0.22)" font-size="8" font-family="Orbitron,monospace">MID</text>
-        <text x="${padX+6}" y="${rectY+rectH-4}" fill="rgba(255,51,85,0.45)" font-size="8" font-family="Orbitron,monospace">LOW</text>
-        <line x1="${padX}" y1="${rectY+rectH/2}" x2="${padX+plotW}" y2="${rectY+rectH/2}" stroke="rgba(255,255,255,0.08)" stroke-width="1" stroke-dasharray="3,4"/>
-        ${dotsSVG}
-        ${timeLabels.map(({i,label}) => {
-          const tx = padX + (i+0.5)*slotW;
-          return `<text x="${tx.toFixed(1)}" y="${rectY+rectH+overY+32}" text-anchor="middle" fill="rgba(255,255,255,0.2)" font-size="8" font-family="Share Tech Mono,monospace">${label}</text>`;
-        }).join('')}
-        <line x1="${padX}" y1="${rectY+rectH+overY+24}" x2="${padX+plotW}" y2="${rectY+rectH+overY+24}" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
-        ${_cwDot}
+      <svg width="100%" viewBox="0 0 ${dW} ${dH.toFixed(0)}" style="display:block;height:auto;">
+        <rect x="${padL}" y="${Y(1).toFixed(1)}" width="${plotW}" height="${(2 * unit).toFixed(1)}" fill="rgba(0,204,255,0.10)"/>
+        ${line(1, 'rgba(0,204,255,0.75)')}${line(-1, 'rgba(0,204,255,0.75)')}
+        ${line(0.8, 'rgba(0,204,255,0.4)', '4,4')}${line(-0.8, 'rgba(0,204,255,0.4)', '4,4')}
+        ${line(0, 'rgba(255,255,255,0.15)')}
+        ${label(1, 'HIGH', 'var(--green)')}${label(0, 'MID', 'var(--text3)')}${label(-1, 'LOW', 'var(--red)')}
+        ${dots}${monthSVG}${nowSVG}
       </svg>
-      <div style="font-size:10px;color:var(--text3);margin-top:2px;">Oldest → Newest · newest dot has white ring · ${total} weeks${isStatic2?' · Using STATIC ranges':''}</div>`;
+      <div style="font-size:10px;color:var(--text3);margin-top:4px;">Each dot is one week's close, drawn at its true distance from the prior week's close · solid lines are the expected range · dashed lines are the straddle alone · ${total} weeks</div>`;
   }
 
   // ── THERMOMETER + BELL ────────────────────────────────────────────────────

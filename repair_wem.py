@@ -74,9 +74,9 @@ def rebuild(conn, now=None):
             straddle, iv = held[3], held[0]
         if not straddle and POLYGON_KEY and (date.today() - date.fromisoformat(close_date)).days < 728:
             straddle = traded_straddle(close_date, expiry, close)
-            iv = round(straddle / fa.expected_move(close, 1, days), 4) if straddle else None
+            iv = round(fa.STRADDLE_TO_RANGE * straddle / fa.expected_move(close, 1, days), 4) if straddle else None
         if straddle:
-            half, status, source = straddle, "ok", "Straddle"
+            half, status, source = fa.STRADDLE_TO_RANGE * straddle, "ok", "Straddle"
         elif held and held[1] == "ok" and held[0] and expiry.weekday() == 4:
             iv = held[0]
             half, status, source = fa.expected_move(close, iv, days), "ok", "ATM IV"
@@ -100,7 +100,7 @@ def main():
     fa.init_db(conn)
     print(f"Polygon key: {'present' if POLYGON_KEY else 'not set, past weeks without stored option prices are estimated'}")
     print("weeks by source:", rebuild(conn))
-    for label, where in (("all weeks", "1=1"), ("2026", "week_start BETWEEN '2026-01-01' AND '2026-12-31'"), ("option prices only", "static_band_status='ok'")):
+    for label, where in (("all weeks", "1=1"), ("2026", "week_start BETWEEN '2026-01-01' AND '2026-12-31'"), ("since 2011", "week_start>='2011-01-01'"), ("option prices only", "static_band_status='ok'")):
         n, k, half = conn.execute(f"SELECT COUNT(*), SUM(closed_inside), AVG(static_wem_range/2/friday_close*100) FROM weekly_em WHERE week_close IS NOT NULL AND {where}").fetchone()
         print(f"{label}: {k} of {n} closed inside ({k / n * 100:.1f}%), average move ±{half:.2f}%" if n else f"{label}: none")
     conn.close()

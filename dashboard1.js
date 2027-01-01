@@ -1,4 +1,4 @@
-const expectedMove=(spot,iv,calendarDays)=>0.8*spot*iv*Math.sqrt(calendarDays/365);
+const expectedMove=(spot,iv,calendarDays)=>spot*iv*Math.sqrt(calendarDays/365);
 const ONE_SESSION=365/252;
 window.expectedMove=expectedMove;
 
@@ -2922,7 +2922,7 @@ function renderVolatility(md){
     emEl.innerHTML=`
       <div style="display:flex;flex-direction:column;gap:8px;">
         <div style="padding:8px;background:var(--bg3);border-radius:4px;border-left:3px solid ${ivColor};">
-          <div style="font-family:'Orbitron',monospace;font-size:8px;color:var(--text3);margin-bottom:4px;">DAILY EM (ATM STRADDLE)</div>
+          <div style="font-family:'Orbitron',monospace;font-size:8px;color:var(--text3);margin-bottom:4px;">DAILY EM (68% RANGE)</div>
           <div style="font-family:'Share Tech Mono',monospace;font-size:20px;color:${ivColor};">±$${fmt(dailyEM,2)}</div>
           <div style="font-size:11px;color:var(--text3);margin-top:2px;">$${fmt(dailyL,2)} — $${fmt(dailyH,2)}</div>
           ${pctOfDailyEM!=null?`
@@ -2942,12 +2942,12 @@ function renderVolatility(md){
           </div>`:''}
         </div>
         <div style="padding:8px;background:var(--bg3);border-radius:4px;border-left:3px solid var(--cyan);">
-          <div style="font-family:'Orbitron',monospace;font-size:8px;color:var(--text3);margin-bottom:4px;">WEEKLY EM (ATM STRADDLE)</div>
+          <div style="font-family:'Orbitron',monospace;font-size:8px;color:var(--text3);margin-bottom:4px;">WEEKLY EM (68% RANGE)</div>
           <div style="font-family:'Share Tech Mono',monospace;font-size:20px;color:var(--cyan);">±$${fmt(weeklyEM,2)}</div>
           <div style="font-size:11px;color:var(--text3);margin-top:2px;">WEM: $${fmt(wemL,2)} — $${fmt(wemH,2)}</div>
         </div>
         <div style="padding:8px;background:var(--bg3);border-radius:4px;border-left:3px solid #8855ff;">
-          <div style="font-family:'Orbitron',monospace;font-size:8px;color:var(--text3);margin-bottom:4px;">MONTHLY EM (ATM STRADDLE)</div>
+          <div style="font-family:'Orbitron',monospace;font-size:8px;color:var(--text3);margin-bottom:4px;">MONTHLY EM (68% RANGE)</div>
           <div style="font-family:'Share Tech Mono',monospace;font-size:20px;color:#8855ff;">±$${fmt(monthlyEM,2)}</div>
           <div style="font-size:11px;color:var(--text3);margin-top:2px;">$${fmt(spot-monthlyEM,2)} — $${fmt(spot+monthlyEM,2)}</div>
         </div>

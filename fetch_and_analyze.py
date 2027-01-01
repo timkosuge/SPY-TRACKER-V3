@@ -273,14 +273,14 @@ def pick_weekly_expiry(expiry_dates, today):
     return exp if exp in expiry_dates else None
 
 
-STRADDLE_FACTOR = 0.8
+STRADDLE_TO_RANGE = 1.25
 VIX_TO_ATM = 1.212
 VIX9D_TO_ATM = 1.15
 
 
 def expected_move(spot, iv, days):
-    """ATM straddle value: days are calendar days to expiry."""
-    return STRADDLE_FACTOR * spot * iv * math.sqrt(days / 365)
+    """One-standard-deviation move: days are calendar days to expiry."""
+    return spot * iv * math.sqrt(days / 365)
 
 
 def fetch_spy_options_cboe():
@@ -914,7 +914,7 @@ def set_next_week_static_wem(conn, friday_date_str, atm_iv, atm_straddle=None):
         if existing and existing[0] and existing[1] == 'ok':
             return
 
-        half = atm_straddle if atm_straddle else expected_move(fri_close, atm_iv, days)
+        half = STRADDLE_TO_RANGE * atm_straddle if atm_straddle else expected_move(fri_close, atm_iv, days)
         write_static_band(conn, next_mon, close_date, fri_close, half, atm_iv, status, source, atm_straddle)
         conn.commit()
         print(f"  Static WEM next week locked ({status}, {source}, {days} days to expiry): Mid={fri_close:.2f} High={fri_close + half:.2f} Low={fri_close - half:.2f} (±{half:.2f})")
